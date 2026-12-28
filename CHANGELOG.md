@@ -16,7 +16,8 @@
   - [09 — Якість і випуск](docs/09-quality-and-release.md), [10 — Експлуатація](docs/10-operations.md), [11 — План поставки й ризики](docs/11-delivery-and-risks.md);
   - [Глосарій](docs/glossary.md), [відкриті питання Q-01…Q-16](docs/open-questions.md).
 - [Журнал рішень](docs/decisions/README.md) і 8 ADR (`0001`–`0008`) зі статусом «запропоновано»; зафіксовано свідомі відхилення й уточнення щодо вихідних матеріалів.
-- Оформлення GitHub-репозиторію: [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [SUPPORT.md](SUPPORT.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), шаблони Issue/Pull Request, `.github/CODEOWNERS`, `.editorconfig`, `.gitattributes`.
+- Оформлення публічного GitHub-репозиторію: [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [SUPPORT.md](SUPPORT.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), шаблони Issue/Pull Request, `.github/CODEOWNERS`, `.editorconfig`, `.gitattributes`.
+- Ліцензію [MIT](LICENSE) (рішення власника 28.12.2026; Q-14 закрито).
 - Базова гігієна: `.gitignore` (тимчасові матеріали `/tmp/`, залежності, збірка, `.env`, локальний стан Supabase, IDE).
 
 ### Важливі рішення первинної редакції (усі — пропозиції до погодження)
@@ -34,10 +35,10 @@
 
 - Код `src/`, SQL-міграції, RPC, Edge Functions, service worker PWA.
 - UI PWA й адмінки, парсер — окремі репозиторії (ADR-0001; Q-01 очікує підтвердження).
-- Ліцензія й публікація npm-пакета (Q-14), назва пакета/схеми (Q-02), остаточна версія згоди/юридичні тексти (Q-09), test/prod-середовище (Q-11), бібліотека Web Push (Q-12).
+- Публікація npm-пакета (після створення коду й рішення про назву — Q-02), остаточна версія згоди/юридичні тексти (Q-09), test/prod-середовище (Q-11), бібліотека Web Push (Q-12).
 
 ### Що потрібно для наступного етапу
 
-- Рішення власника/команди за [Q-01](docs/open-questions.md#q-01), [Q-02](docs/open-questions.md#q-02), [Q-07](docs/open-questions.md#q-07), [Q-09](docs/open-questions.md#q-09), [Q-10](docs/open-questions.md#q-10), [Q-12](docs/open-questions.md#q-12), [Q-14](docs/open-questions.md#q-14).
+- Рішення власника/команди за [Q-01](docs/open-questions.md#q-01), [Q-02](docs/open-questions.md#q-02), [Q-07](docs/open-questions.md#q-07), [Q-09](docs/open-questions.md#q-09), [Q-10](docs/open-questions.md#q-10), [Q-12](docs/open-questions.md#q-12).
 - Погодження ADR-0001…0008 (або заміна рішеннями); рішення на воротях G0.
 - Після G0 — етап 1: спайк Web Push, контракт парсера, каркас репозиторію (див. [11](docs/11-delivery-and-risks.md)).

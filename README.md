@@ -3,8 +3,9 @@
 ![Documentation](https://img.shields.io/badge/docs-v0.1-blue)
 ![Status](https://img.shields.io/badge/status-proposal-orange)
 ![Code](https://img.shields.io/badge/code-not%20started-lightgrey)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> **Статус:** первинна редакція документації (v0.1) · 27.12.2026 · репозиторій оформлено 28.12.2026  
+> **Статус:** первинна редакція документації (v0.1) · 27.12.2026 · репозиторій опубліковано 28.12.2026  
 > **Код:** ще не створювався. У репозиторії — документаційний каркас, шаблони співпраці та службові файли.
 
 **GitHub:** [ATomchuk/ClientModul-SvitloSk](https://github.com/ATomchuk/ClientModul-SvitloSk)
@@ -91,6 +92,7 @@
 ├── SUPPORT.md                     # де шукати відповідь і куди писати
 ├── CODE_OF_CONDUCT.md             # правила спілкування
 ├── CHANGELOG.md                   # історія версій/редакцій
+├── LICENSE                        # MIT
 ├── .editorconfig
 ├── .gitattributes
 ├── .gitignore
@@ -169,17 +171,19 @@
 - [x] Вивчено наявні матеріали й виявлено прогалини та суперечності.
 - [x] Запропоновано структуру репозиторію й первинний набір документів.
 - [x] Створено первинну редакцію документації в `docs/`.
-- [x] Оформлено GitHub-репозиторій: опис, теми, шаблони співпраці, CODEOWNERS, застереження щодо ліцензії.
+- [x] Оформлено публічний GitHub-репозиторій: опис, теми, шаблони співпраці, CODEOWNERS, ліцензія MIT.
 - [ ] Погоджено ключові рішення й відповіді на [відкриті питання](docs/open-questions.md).
 - [ ] Створено кодовий каркас, міграції, CI.
 - [ ] Реалізовано й перевірено рішення за [планом поставки](docs/11-delivery-and-risks.md).
 
 ## Ліцензія та назва пакета
 
-Ліцензія, публічна назва npm-пакета та назва схеми БД у цій редакції **не зафіксовані**. Пропозиції (`MIT`, `@svitlosk/client`, схема `svitlosk`) винесено в [Q-02](docs/open-questions.md#q-02) і [Q-14](docs/open-questions.md#q-14); до рішення власника ці рядки не є зобов’язанням. Файл `LICENSE` свідомо відсутній до рішення Q-14 — див. [CONTRIBUTING.md](CONTRIBUTING.md#ліцензія).
+**Ліцензія — MIT** (рішення власника 28.12.2026; [LICENSE](LICENSE); [Q-14](docs/open-questions.md#q-14) закрито). Публічний GitHub-репозиторій: [ATomchuk/ClientModul-SvitloSk](https://github.com/ATomchuk/ClientModul-SvitloSk).
+
+Публічна назва npm-пакета й назва схеми БД **ще не зафіксовані**: пропозиції — `@svitlosk/client` і `svitlosk`; питання — [Q-02](docs/open-questions.md#q-02). Публікація npm-пакета відбудеться після створення коду й рішення Q-02.
 
 ## Контакт
 
 - **Безпека/вразливості:** приватно через [SECURITY.md](SECURITY.md) (GitHub Security Advisories); не відкривайте публічний Issue.
-- **Приватність і юридичні питання:** запропонований контакт **SvitloSk@proton.me** — адресу слід підтвердити перед публікацією ([Q-09](docs/open-questions.md#q-09)); до підтвердження не публікуйте її ширше без рішення власника.
+- **Приватність і юридичні питання:** запропонований контакт **SvitloSk@proton.me**; його підтвердження, володілець даних і юридичні тексти — [Q-09](docs/open-questions.md#q-09). Публічність репозиторію підтверджено 28.12.2026, але це не є підтвердженням контакту.
 - **Питання щодо проєкту:** Issue за шаблоном або [SUPPORT.md](SUPPORT.md); власник репозиторію — [`@ATomchuk`](https://github.com/ATomchuk).
