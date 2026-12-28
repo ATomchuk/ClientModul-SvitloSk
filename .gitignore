@@ -1,0 +1,25 @@
+# Тимчасові матеріали, які не є частиною репозиторію
+/tmp/
+
+# Залежності та збірка
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Локальні змінні середовища та секрети
+.env
+.env.*
+!.env.example
+
+# Локальний стан Supabase
+supabase/.branches/
+supabase/.temp/
+.supabase/
+
+# Локальне середовище розробника
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

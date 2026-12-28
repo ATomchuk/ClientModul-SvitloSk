@@ -1,0 +1,85 @@
+name: Документація, Q-NN або ADR
+description: Запропонувати зміну документації, відповісти на відкрите питання або запропонувати архітектурне рішення.
+title: "[Docs/Decision]: "
+labels: ["type: docs", "type: decision"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Використовуйте цей шаблон для змістовних правок документації, відповідей на Q-NN і пропозицій ADR. Для дрібних одруківок можна одразу відкрити Pull Request. Правила — у [CONTRIBUTING.md](https://github.com/ATomchuk/ClientModul-SvitloSk/blob/main/CONTRIBUTING.md) і [docs/README.md](https://github.com/ATomchuk/ClientModul-SvitloSk/blob/main/docs/README.md).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Тип зміни
+      options:
+        - Відповідь / уточнення до Q-NN
+        - Новий ADR або зміна рішення
+        - Виправлення суперечності / помилки в документації
+        - Редакційне покращення структури/формулювань
+        - Оновлення процесу / шаблонів репозиторію
+    validations:
+      required: true
+  - type: input
+    id: refs
+    attributes:
+      label: Пов’язані ідентифікатори
+      description: Q-NN, ADR-NNNN, вимоги (ACC/LOC/PUSH/SCH/NOT/TMR/LIFE/SEC/OPS/INT), T-*.
+      placeholder: "Q-03, ADR-0004, SCH-05"
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Поточний стан
+      description: Що зараз написано/вирішено? Посилання на файл і розділ.
+    validations:
+      required: true
+  - type: textarea
+    id: issue
+    attributes:
+      label: Проблема або прогалина
+      description: Чому поточний стан не працює або чого бракує?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Пропозиція
+      description: Конкретний текст змін або варіант рішення; що саме має бути в документі/ADR.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Альтернативи й наслідки
+      description: Для ADR/Q-NN — розглянуті варіанти, плюси/мінуси, вплив на користувачів/безпеку/обсяг робіт.
+    validations:
+      required: false
+  - type: textarea
+    id: affected
+    attributes:
+      label: Які документи/рішення потрібно оновити
+      description: Перелік файлів, ADR, Q-NN, тестів, якщо пропозицію прийнято.
+    validations:
+      required: true
+  - type: dropdown
+    id: blocking
+    attributes:
+      label: Чи блокує це етап/реліз?
+      options:
+        - "Так — G0/G1/G2/G3/G4/G5 або реліз"
+        - "Ні — покращення/уточнення"
+        - "Не знаю — потрібна оцінка"
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Підтвердження
+      options:
+        - label: Я не змінюю прийнятий ADR заднім числом; зміна потребує нового ADR/статусу «замінено».
+          required: true
+        - label: У пропозиції немає секретів і персональних даних.
+          required: true
+        - label: Я готовий(а) підготувати Pull Request із змінами документації (або пояснити, чому ні).
+          required: false

@@ -1,0 +1,19 @@
+# Нормалізація текстових файлів: UTF-8, LF у репозиторії.
+* text=auto eol=lf
+
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.sql text eol=lf
+*.ts text eol=lf
+*.mjs text eol=lf
+*.py text eol=lf
+*.toml text eol=lf
+
+# Бінарні/генеровані файли (на майбутнє)
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.woff2 binary

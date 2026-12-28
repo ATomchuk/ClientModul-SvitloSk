@@ -1,0 +1,94 @@
+name: Bug або суперечність
+description: Повідомити про помилку в документації, контракті або (згодом) у коді.
+title: "[Bug]: "
+labels: ["type: bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Дякуємо за повідомлення. **Не додавайте** токени, ключі, персональні дані, реальні email чи посилання на приватні дашборди. Для безпекових проблем використайте [SECURITY.md](https://github.com/ATomchuk/ClientModul-SvitloSk/blob/main/SECURITY.md), а не публічний Issue.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Компонент / документ
+      description: Де саме знайдено проблему?
+      options:
+        - docs/01 — Продукт і межі
+        - docs/02 — Архітектура
+        - docs/03 — Доменна модель
+        - docs/04 — Рушій сповіщень
+        - docs/05 — API-контракт
+        - docs/06 — Модель даних
+        - docs/07 — Безпека й приватність
+        - docs/08 — Інтеграція з PWA
+        - docs/09 — Якість і випуск
+        - docs/10 — Експлуатація
+        - docs/11 — План поставки й ризики
+        - Інше / ADR / GitHub-оформлення
+        - SDK або Supabase-частина (коли з’явиться код)
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Суть проблеми
+      description: "Одне-два речення: що не так і чому це важливо."
+      placeholder: "Наприклад: у розділі X сказано A, а в розділі Y — суперечливе B."
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Кроки відтворення або місце в документі
+      description: Мінімальні кроки для коду або посилання на файл/розділ/рядок для документації.
+      placeholder: "1. Відкрити ...\n2. Перейти до ...\n3. Побачити ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Очікувано
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Фактично
+    validations:
+      required: true
+  - type: input
+    id: requirement
+    attributes:
+      label: Пов’язана вимога / питання / ADR
+      description: Наприклад, TMR-05, Q-03, ADR-0005, T-SCH-09. Якщо невідомо — залиште порожнім.
+      placeholder: "TMR-05 / Q-03 / ADR-0005"
+    validations:
+      required: false
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Орієнтовна серйозність
+      description: Визначення P1–P3 — у docs/09 §7. Остаточну класифікацію робить власник/мейнтейнер.
+      options:
+        - P1 — блокує випуск / безпека / втрата даних / системна помилка
+        - P2 — важливо, є обхідний шлях
+        - P3 — косметика / дрібниця
+        - Не знаю — потрібна оцінка
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Докази / логи (без персональних даних)
+      description: Текст, скріншот без PII, requestId, код помилки. Не додавайте секрети.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Підтвердження
+      options:
+        - label: Я не додаю токени, секрети, ключі підписок або персональні дані в це повідомлення.
+          required: true
+        - label: Це не безпекова вразливість; для неї я використаю приватний канал із SECURITY.md.
+          required: true

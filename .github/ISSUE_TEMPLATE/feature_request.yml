@@ -1,0 +1,87 @@
+name: Пропозиція функції або зміни
+description: Запропонувати нову можливість, зміну поведінки або архітектури.
+title: "[Feature]: "
+labels: ["type: feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спершу перевірте [Q-01…Q-16](https://github.com/ATomchuk/ClientModul-SvitloSk/blob/main/docs/open-questions.md), [ADR](https://github.com/ATomchuk/ClientModul-SvitloSk/blob/main/docs/decisions/README.md) і [межі v1](https://github.com/ATomchuk/ClientModul-SvitloSk/blob/main/docs/01-product-and-scope.md). Зміна поведінки потребує ADR або рішення власника, навіть якщо код уже існує.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Проблема / потреба
+      description: Яку проблему користувача або команди це вирішує? Хто від цього виграє?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Пропозиція
+      description: Що саме має змінитися? Опишіть поведінку, а не лише назву технології.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Область
+      options:
+        - Продукт / межі v1
+        - Рушій сповіщень і час
+        - API-контракт / SDK
+        - Модель даних / Supabase
+        - Безпека й приватність
+        - PWA-інтеграція / service worker
+        - Експлуатація / бекапи / спостереження
+        - Адмінка (серверний контракт)
+        - Документація / процес
+        - Інше
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Що входить і що НЕ входить
+      description: Чіткі межі пропозиції; що свідомо не робимо в цій ітерації.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Альтернативи та компроміси
+      description: Які ще варіанти розглядалися? Чому пропозиція краща? Які ризики/витрати?
+    validations:
+      required: false
+  - type: textarea
+    id: impact
+    attributes:
+      label: Вплив на документи, дані, контракт, безпеку
+      description: Які документи/ADR/Q-питання/таблиці/RPC потрібно оновити? Чи потрібна міграція?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Критерії приймання
+      description: Як ми зрозуміємо, що зроблено? Які тести/сценарії T-* це підтвердять?
+    validations:
+      required: true
+  - type: dropdown
+    id: decision
+    attributes:
+      label: Чи потрібне рішення власника / ADR?
+      options:
+        - "Так — змінює межу, контракт, часове правило або безпеку"
+        - "Ні — редакційне уточнення в межах чинних рішень"
+        - "Не знаю — потрібна підказка"
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Підтвердження
+      options:
+        - label: Я перевірив(ла) відкриті питання й ADR; пропозиція не дублює наявне рішення без причини.
+          required: true
+        - label: У пропозиції немає секретів і персональних даних.
+          required: true

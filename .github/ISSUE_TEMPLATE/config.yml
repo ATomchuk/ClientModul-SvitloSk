@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Безпека та приватність (приватно)
+    url: https://github.com/ATomchuk/ClientModul-SvitloSk/security/policy
+    about: Не відкривайте публічний Issue для вразливостей, витоку секретів чи персональних даних — див. SECURITY.md.
+  - name: Карта документації
+    url: https://github.com/ATomchuk/ClientModul-SvitloSk/blob/main/docs/README.md
+    about: Де шукати відповідь на питання щодо продукту, архітектури, контракту й рішень.
+  - name: Як зробити внесок
+    url: https://github.com/ATomchuk/ClientModul-SvitloSk/blob/main/CONTRIBUTING.md
+    about: Правила змін у документації, ADR, Q-NN, гілках і Pull Request.
