@@ -1,12 +1,12 @@
 # 06 — Модель даних
 
-> **Статус:** чернетка v0.1 (на погодженні) · 27.12.2026  
+> **Статус:** погоджено v0.2 · 29.12.2026  
 > **Пов’язані:** [02 — Архітектура](02-architecture.md) · [03 — Доменна модель](03-domain-model.md) · [04 — Рушій сповіщень](04-notification-engine.md) · [05 — API](05-api-contract.md) · [07 — Безпека](07-security-and-privacy.md)  
 > **Рішення:** [ADR-0002](decisions/0002-canonical-schedule.md), [ADR-0004](decisions/0004-reconciliation.md), [ADR-0005](decisions/0005-tomorrow-follow-state.md)
 
 ## 1. Принципи
 
-1. **PostgreSQL у Supabase.** Схема — окрема, робоча назва `svitlosk` ([Q-02](open-questions.md#q-02)); `public` не використовується для таблиць модуля. Розширення — `pg_cron`, `pg_net`, `pgcrypto` (генерація UUID), за потреби `vault` (секрети).
+1. **PostgreSQL у Supabase.** Схема — окрема, затверджена назва **`svitlosk2`** ([Q-02](open-questions.md#q-02)); `public` не використовується для таблиць модуля. Розширення — `pg_cron`, `pg_net`, `pgcrypto` (генерація UUID), за потреби `vault` (секрети).
 2. **Час — `timestamptz` (UTC).** Локальні правила (Київ, тихі години, вікна) обчислюються функціями з `AT TIME ZONE 'Europe/Kyiv'`; у БД не зберігається «локальний час без зони».
 3. **Джерело істини про користувача — `auth.users`.** Профіль — розширення з даними модуля; він не дублює email. Каскад видалення Auth → усі дочірні дані.
 4. **Кожна таблиця має власника даних.** Персональні таблиці (профіль, локації, підписки, згода, звернення, стан «завтра») прив’язані до `user_id` і видаляються каскадом. Службові таблиці (черга, журнали, графіки) не містять персональних даних або знеособлюються.
@@ -20,14 +20,14 @@
 | Група | Таблиці | Персональні дані |
 |---|---|---|
 | Конфігурація | `app_settings`, `subqueues`, `lead_options` | ні |
-| Облікові записи | `profiles`, `consent_log`, `deletion_requests` | так |
+| Облікові записи | `profiles`, `consent_log` | так |
 | Локації | `locations` | так |
 | Push | `push_subscriptions` | так (endpoint, ключі) |
 | Графік | `schedule_datasets`, `outage_blocks`, `ingest_log` | ні |
 | Рушій | `notification_queue`, `delivery_log`, `tomorrow_follow_state` | черга — `user_id`; доставки — `subscription_id` |
 | Зворотний зв’язок і журнали | `feedback`, `audit_log`, `daily_stats`, `page_hits_daily`, `rate_limit_events` | `feedback`, `rate_limit_events`; аудит — UUID цілі |
 
-Усі таблиці — у схемі `svitlosk`. Перелік enum-типів: `user_role`, `profile_status`, `deletion_status`, `notification_kind`, `notification_status`, `skip_reason`, `feedback_category`, `feedback_status`, `dataset_status`.
+Усі таблиці — у схемі `svitlosk2` (всього 17 таблиць). Перелік enum-типів: `user_role`, `profile_status`, `notification_kind`, `notification_status`, `skip_reason`, `feedback_category`, `feedback_status`, `dataset_status`.
 
 ### 2.1. `app_settings`
 
@@ -98,7 +98,7 @@
 
 - Тригер `set_updated_at` на `UPDATE`; тригера створення профілю на `auth.users` **немає**.
 - `sweep_inactive` створює попередження лише тоді, коли `inactivity_warned_for IS DISTINCT FROM date(last_activity)` і до `last_activity + 12 міс` лишилося ≤ 14 днів; `confirmStay()` оновлює `stay_confirmed_at` (отже, й `last_activity`/якір) і скидає обидва поля. Новий явний вхід змінює `last_sign_in_at` → новий якір; старе попередження не блокує наступний цикл. Деталі — [04](04-notification-engine.md#9-службові-завдання).
-- Остання активність: `greatest(coalesce(auth.users.last_sign_in_at, '-infinity'), coalesce(stay_confirmed_at, '-infinity'))`. Окремої колонки `last_activity_at` немає — щоб не розходилася з Auth; функція `starkon.last_activity(user_id)`.
+- Остання активність: `greatest(coalesce(auth.users.last_sign_in_at, '-infinity'), coalesce(stay_confirmed_at, '-infinity'))`. Окремої колонки `last_activity_at` немає — щоб не розходилася з Auth; функція `svitlosk2.last_activity(user_id)`.
 - Індекси: `(status)`, `(role) WHERE role = 'admin'`.
 - Автоматичне видалення за неактивністю **не застосовується до `role = 'admin'`**: `sweep_inactive`/`account-cleanup` їх пропускають; облікові записи адмінів змінюються лише вручну ([10 §11](10-operations.md#11-ролі-й-доступ)).
 - Заборона «останнього адміна»: тригер `BEFORE UPDATE OR DELETE` на `profiles` — якщо після дії не лишиться жодного `role = 'admin' AND status = 'active'`, кинути виняток. У `admin-block`/`admin-delete` додаткова перевірка в транзакції (щоб не покладатися лише на тригер).
@@ -111,25 +111,14 @@
 | `user_id` | uuid NOT NULL FK → `auth.users(id)` ON DELETE CASCADE | |
 | `version` | text NOT NULL | версія тексту |
 | `accepted_at` | timestamptz NOT NULL DEFAULT now() | |
-| `source` | text NOT NULL DEFAULT `'app'` | `'app' \| 'migration'` (історія переносу) |
+| `source` | text NOT NULL DEFAULT `'app'` | `'app'` (міграція зі старого додатка не потрібна) |
 
 - Унікальність `(user_id, version)`? Ні: повторне прийняття тієї самої версії не створює запис (перевірка в RPC), але історія може містити повторний перехід на версію після нової — тоді це інший цикл. Тому унікальності немає; RPC забезпечує ідемпотентність у межах поточного стану. Індекс `(user_id, accepted_at desc)`.
 - `consent_log` видаляється разом з акаунтом (каскад) — це дані користувача.
 
-### 2.5. `deletion_requests`
+### 2.5. Видалення акаунта
 
-| Поле | Тип | Обмеження |
-|---|---|---|
-| `user_id` | uuid PK, FK → `auth.users(id)` ON DELETE CASCADE | один активний/історичний запис; після `done` запис зникає разом з акаунтом |
-| `requested_at` | timestamptz NOT NULL DEFAULT now() | |
-| `status` | `deletion_status` NOT NULL DEFAULT `'pending'` | `'pending' \| 'cancelled' \| 'done'` |
-| `cancelled_at` | timestamptz NULL | |
-| `processed_at` | timestamptz NULL | коли виконано або скасовано |
-| `processed_by` | uuid NULL | `actor_id` адміна для `done`; NULL для скасування/авто |
-
-- Частковий індекс `UNIQUE (user_id) WHERE status = 'pending'` — не більше одного активного запиту.
-- Історія скасованих запитів: останній рядок перезаписується при новому запиті (PK `user_id`), `requested_at` оновлюється; для ліміту 1/24 год перевіряється `requested_at`. Якщо потрібна історія кількох циклів — окремий журнал; у v1 достатньо поточного стану + `audit_log`.
-- Після `done` акаунт видаляється, тому рядок іде каскадом; «історія» лишається лише в `audit_log` із UUID.
+Окрема таблиця `deletion_requests` у v1 **не потрібна**: видалення користувачем відбувається миттєво через Edge Function `delete-account` (Auth Admin API + каскад БД), адміном — через `admin-delete`, автоматично за неактивністю — через `account-cleanup`. Знеособлений факт видалення (лише UUID цілі) пишеться в `audit_log`.
 
 ### 2.6. `locations`
 
@@ -261,10 +250,11 @@
 | `kind` | Формат | Семантика |
 |---|---|---|
 | `off_warning` / `on_warning` | `loc:{location_id}:{kind}:{event_at UTC, ISO з Z}` | одна подія локації одного типу |
-| `tomorrow_ready` / `tomorrow_changed` | `tmr:{user_id}:{target_date}:{content_hash}` | один хеш графіка на дату |
+| `tomorrow_ready` | `tmr_rdy:{user_id}:{target_date}:{content_hash}` | перша поява графіка на дату |
+| `tomorrow_changed` | `tmr_chg:{user_id}:{target_date}:{content_hash}` | зміна графіка на дату (`ON CONFLICT DO UPDATE` для не-`sent` записів) |
 | `inactivity_warning` | `inact:{user_id}:{cycle_anchor}` | один цикл неактивності (якір — дата останньої активності) |
 
-- **Частковий унікальний індекс** `UNIQUE (user_id, target_date) WHERE kind = 'tomorrow_changed' AND status IN ('pending','claimed')` — не більше одного відкритого `tomorrow_changed` на користувача/дату. `tomorrow_ready` та `tomorrow_changed` можуть мати один і той самий `content_hash` (перша поява → `ready`, потім зміна → інший хеш; повторний хеш дає інший `dedupe_key`).
+- **Частковий унікальний індекс** `UNIQUE (user_id, target_date) WHERE kind = 'tomorrow_changed' AND status IN ('pending','claimed')` — не більше одного відкритого `tomorrow_changed` на користувача/дату. Якщо змістовна ревізія повертає хеш, який раніше був лише `skipped` (не `sent`), використовується `ON CONFLICT (dedupe_key) DO UPDATE` для оновлення/повторного відкриття (записи `sent` ніколи не перезаписуються).
 - **SCH-18.** `sent` не змінюється: тригер `BEFORE UPDATE` забороняє змінювати `status` з `sent` на будь-який інший і змінювати `payload`, `planned_send_at`, `event_at`, `dedupe_key`, `user_id`. Виняток — службове прибирання (видалення рядка).
 - Перевірки: `kind IN ('off_warning','on_warning')` ⇒ `location_id NOT NULL AND event_at NOT NULL AND target_date IS NULL`; `kind IN ('tomorrow_ready','tomorrow_changed')` ⇒ `target_date NOT NULL AND location_id IS NULL AND content_hash IS NOT NULL`; `inactivity_warning` ⇒ `location_id IS NULL AND event_at IS NULL AND target_date IS NULL`.
 - `skip_reason`: `late \| quiet \| paused \| ineligible \| schedule_changed \| window_closed \| limit`.
@@ -364,7 +354,6 @@
 auth.users 1 ── 0..1 profiles 1 ── 0..2 locations
                        │ 1
                        ├── 0..N push_subscriptions
-                       ├── 0..1 deletion_requests
                        ├── 0..N consent_log
                        ├── 0..N feedback
                        ├── 0..N notification_queue ── 0..N delivery_log
@@ -395,8 +384,8 @@ subqueues 1 ── 0..N locations ; lead_options 1 ── 0..N locations
 
 ### 4.2. RLS і права на таблиці
 
-- **REVOKE ALL** на всі таблиці й послідовності схеми `svitlosk` від `public`, `anon`, `authenticated`; `GRANT` лише власнику схеми й `service_role` (для Edge Functions, де потрібно).
-- RLS **увімкнено** на всіх таблицях (`ENABLE ROW LEVEL SECURITY`). Політики для `authenticated` — «власні рядки» (`user_id = auth.uid()`) на `profiles`, `locations`, `push_subscriptions`, `consent_log`, `deletion_requests`, `feedback`, `tomorrow_follow_state`, `notification_queue`, `rate_limit_events`; для `anon` — жодної політики (deny all).
+- **REVOKE ALL** на всі таблиці й послідовності схеми `svitlosk2` від `public`, `anon`, `authenticated`; `GRANT` лише власнику схеми й `service_role` (для Edge Functions, де потрібно).
+- RLS **увімкнено** на всіх таблицях (`ENABLE ROW LEVEL SECURITY`). Політики для `authenticated` — «власні рядки» (`user_id = auth.uid()`) на `profiles`, `locations`, `push_subscriptions`, `consent_log`, `feedback`, `tomorrow_follow_state`, `notification_queue`, `rate_limit_events`; для `anon` — жодної політики (deny all).
 - Оскільки прямі привілеї відкликано, політики — другий рубіж: якщо хтось помилково надасть `SELECT`/`UPDATE`, користувач побачить лише свої рядки. Запис даних — лише через RPC; прямий `UPDATE` у `authenticated` не надається.
 - `subqueues`, `lead_options`, `app_settings`, `schedule_datasets`, `outage_blocks`, `ingest_log`, `delivery_log`, `audit_log`, `daily_stats`, `page_hits_daily` — без політик для клієнтів; доступ лише через функції.
 - `service_role` використовується тільки в Edge Functions для Admin API (видалення Auth-користувачів) та службових операцій; ключ ніколи не потрапляє в клієнт.
@@ -415,9 +404,8 @@ subqueues 1 ── 0..N locations ; lead_options 1 ── 0..N locations
 | `get_push_state(p_endpoint)` | стан підписки для поточного користувача: `subscribed \| lost \| unknown` |
 | `register_subscription(p_subscription, p_platform)` | створення/оновлення підписки |
 | `detach_subscription(p_endpoint)` | відв’язка поточного користувача |
-| `request_deletion()`, `cancel_deletion()`, `confirm_stay()` | життєвий цикл акаунта |
+| `confirm_stay()` | скидання циклу неактивності |
 | `submit_feedback(p_category, p_text)` | звернення |
-| `get_public_config()` | див. вище |
 | `ingest_schedule(p_request_id, p_run_id, p_datasets)` | прийом графіка (внутрішня, виклик з Edge) |
 | `reconcile_notifications(p_now?, p_reason?)` | звірка черги (внутрішня) |
 | `claim_due(p_batch, p_now?)` | вибірка й блокування пакета (внутрішня) |
@@ -441,7 +429,7 @@ subqueues 1 ── 0..N locations ; lead_options 1 ── 0..N locations
 | FK `ON DELETE CASCADE` | повне видалення даних користувача; каскад від `auth.users` → `profiles` → дочірні |
 | FK `ON DELETE SET NULL` | `delivery_log.subscription_id`, `profiles.default_subqueue` |
 
-- Каскад від `auth.users`: `profiles` → `locations`, `push_subscriptions`, `consent_log`, `deletion_requests`, `notification_queue` → `delivery_log`, `tomorrow_follow_state`, `feedback`, `rate_limit_events`. `audit_log` не зачіпається.
+- Каскад від `auth.users`: `profiles` → `locations`, `push_subscriptions`, `consent_log`, `notification_queue` → `delivery_log`, `tomorrow_follow_state`, `feedback`, `rate_limit_events`. `audit_log` не зачіпається.
 - `locations` → `notification_queue` ON DELETE CASCADE: видалення локації прибирає її записи черги й доставки (вони вже не потрібні; статистика за добу вже згорнута або перерахується).
 - Прямий `DELETE` користувача через Admin API видаляє `auth.users`; каскад робить решту. Автоматичне видалення за неактивністю виконує Edge `account-cleanup` (за секретом із `pg_net`): він отримує кандидатів через `service_due_account_deletions`, видаляє Auth-акаунти через Admin API й пише знеособлений запис в `audit_log`; `admin-delete` робить те саме для конкретного користувача за JWT адміна. Обидва шляхи використовують одну процедуру видалення, щоб не розходилися каскади.
 
@@ -451,9 +439,9 @@ subqueues 1 ── 0..N locations ; lead_options 1 ── 0..N locations
 
 | № | Зміст |
 |---|---|
-| `0001_extensions_schema.sql` | схема `svitlosk`, розширення, enum-типи |
+| `0001_extensions_schema.sql` | схема `svitlosk2`, розширення, enum-типи |
 | `0002_config_dictionaries.sql` | `app_settings`, `subqueues`, `lead_options` |
-| `0003_profiles_consent_deletion.sql` | `profiles`, `consent_log`, `deletion_requests`, тригери |
+| `0003_profiles_consent.sql` | `profiles`, `consent_log`, тригери |
 | `0004_locations.sql` | `locations`, обмеження, індекси |
 | `0005_push_subscriptions.sql` | `push_subscriptions` |
 | `0006_schedule.sql` | `schedule_datasets`, `outage_blocks`, `ingest_log` |
@@ -494,7 +482,7 @@ subqueues 1 ── 0..N locations ; lead_options 1 ── 0..N locations
 
 ## 8. Продуктивність і місткість
 
-- Оцінка на 5000 користувачів і 2 локації: `notification_queue` за 3 доби — десятки тисяч рядків; `delivery_log` — сотні тисяч за великої розсилки; індекси `(status, planned_send_at)` і `(created_at)` тримають тик швидким.
+- Оцінка на **1000** користувачів і 2 локації: `notification_queue` за 3 доби — кілька тисяч рядків; `delivery_log` — десятки тисяч; база орієнтовно **10–40 МБ** із 500 МБ Free; індекси `(status, planned_send_at)` і `(created_at)` тримають тик швидким.
 - `reconcile_notifications` обмежується горизонтом двох діб і користувачами з живими підписками/активними локаціями; не сканує всю історію.
 - `tomorrow_*` — один рядок на користувача/дату; ліміт 5 змін робить навантаження передбачуваним.
 - Важкі метрики для «Стану системи» рахуються за добовими агрегатами (`daily_stats`) або обмеженими вибірками, а не повним скануванням черги на кожне відкриття.
@@ -503,14 +491,15 @@ subqueues 1 ── 0..N locations ; lead_options 1 ── 0..N locations
 
 ## 9. Відкриті питання моделі
 
-- [Q-02](open-questions.md#q-02) — назва схеми (`svitlosk` як робоча).
-- [Q-04](open-questions.md#q-04) — подання днів переходу часу в `schedule_datasets`.
+- [Q-02](open-questions.md#q-02) — **вирішено**: схема `svitlosk2`.
+- [Q-04](open-questions.md#q-04) — **вирішено**: 48 настінних слотів `Europe/Kyiv`.
 - [Q-06](open-questions.md#q-06) — поля для `inactivity_warning` (якір циклу, чи достатньо `inactivity_warned_at`/`inactivity_warned_for`).
 - [Q-08](open-questions.md#q-08) — прибирання порожніх Auth-акаунтів і таблиця-кандидат.
-- [Q-10](open-questions.md#q-10) — фактичний формат `content` парсера (впливає на `normalized`).
+- [Q-10](open-questions.md#q-10) — **вирішено**: реальний формат `Parser-SvitloSk-2`.
 
 ---
 
 ## Історія змін
 
+- 29.12.2026 — редакція v0.2 (погоджено): схема `svitlosk2`, виправлено `starkon.last_activity`, прибрано `deletion_requests` і `deletion_status`, `'migration'` у `consent_log.source` та дубль `get_public_config()`, уточнено `dedupe_key` для `tomorrow_changed`, оцінку місткості перераховано під 1000 користувачів.
 - 27.12.2026 — первинна редакція (v0.1, на погодженні). Створено в межах підготовки документаційного каркаса; код ще не реалізовано.

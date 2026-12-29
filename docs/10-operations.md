@@ -1,6 +1,6 @@
 # 10 — Експлуатація
 
-> **Статус:** чернетка v0.1 (на погодженні) · 27.12.2026  
+> **Статус:** погоджено v0.2 · 29.12.2026  
 > **Пов’язані:** [02 — Архітектура](02-architecture.md) · [04 — Рушій сповіщень](04-notification-engine.md) · [06 — Модель даних](06-data-model.md) · [07 — Безпека](07-security-and-privacy.md) · [09 — Якість](09-quality-and-release.md)
 
 ## 1. Принципи експлуатації
@@ -18,12 +18,12 @@
 
 | Компонент | Production | Тестове/локальне |
 |---|---|---|
-| Supabase | проєкт у регіоні **Frankfurt** (`eu-central-1`), Free | локальний Supabase CLI + Docker; за можливості staging-проєкт ([Q-11](open-questions.md#q-11)) |
-| БД | схема `svitlosk` | та сама схема, локально |
-| Edge Functions | `ingest-schedule`, `dispatch-due`, `test-push`, `decline-consent`, `account-cleanup`, `admin-block`, `admin-unblock`, `admin-delete`, `admin-set-paused` | локально `supabase functions serve` / staging |
+| Supabase | **новий окремий** проєкт у регіоні **Frankfurt** (`eu-central-1`), Free (поруч зі старим SvitloSk; старий видаляється після запуску) | локальний Supabase CLI + Docker ([Q-11](open-questions.md#q-11)) |
+| БД | схема `svitlosk2` | та сама схема, локально |
+| Edge Functions | `ingest-schedule`, `dispatch-due`, `test-push`, `decline-consent`, `delete-account`, `account-cleanup`, `admin-block`, `admin-unblock`, `admin-delete`, `admin-set-paused` | локально `supabase functions serve` |
 | Планувальник | `pg_cron` + `pg_net` + Vault | локально — ручний виклик функцій із `p_now` |
 | PWA | Cloudflare Pages (або інший хостинг; **origin фіксується до запуску**) | preview-деплой / локальний dev |
-| Адмінка | окремий приватний проєкт Cloudflare Pages | окремий staging (за потреби) |
+| Адмінка | на старті — Supabase Dashboard + простий адмін-розділ у PWA (окремий приватний проєкт опційно пізніше) | — |
 | Парсер | зовнішній (окремий репозиторій) | тестові виклики на staging |
 | Бекапи | GitHub Actions → приватне сховище (артефакти/об’єктне сховище) | тестове відновлення локально |
 
@@ -44,14 +44,14 @@
 
 Порядок важливий: Edge Functions і cron залежать від схеми й секретів. Кроки виконуються один раз для prod (і аналогічно для staging).
 
-1. **Проєкт Supabase:** створити в Frankfurt, увімкнути необхідні розширення (`pg_cron`, `pg_net`, `pgcrypto`), переконатися, що схема `svitlosk` вільна.
+1. **Проєкт Supabase:** створити новий проєкт у Frankfurt (поруч зі старим SvitloSk), увімкнути необхідні розширення (`pg_cron`, `pg_net`, `pgcrypto`), переконатися, що схема `svitlosk2` вільна.
 2. **Міграції:** застосувати `supabase/migrations` по порядку (`supabase db push` або через CI). Перевірити `app_settings.schema_version`, наявність довідників (`subqueues`, `lead_options`) і початкових значень.
 3. **Vault/секрети:** створити випадкові `INGEST_SECRET`, `DISPATCH_SECRET`, `CLEANUP_SECRET` (≥ 32 байти, криптостійкі), записати в Edge Secrets і Vault; задати VAPID-пару й `VAPID_SUBJECT`; перевірити, що `service_role` доступний лише Edge.
-4. **Edge Functions:** задеплоїти `ingest-schedule`, `dispatch-due`, `test-push`, `decline-consent`, `account-cleanup`, `admin-block`, `admin-unblock`, `admin-delete`, `admin-set-paused`; перевірити health/401 без секрету (не 500).
+4. **Edge Functions:** задеплоїти `ingest-schedule`, `dispatch-due`, `test-push`, `decline-consent`, `delete-account`, `account-cleanup`, `admin-block`, `admin-unblock`, `admin-delete`, `admin-set-paused`; перевірити health/401 без секрету (не 500).
 5. **Cron:** застосувати `0013_cron_jobs.sql` (або налаштувати через Dashboard/CLI з параметрами URL проєкту): `dispatch_tick` кожні 30 с, `reconcile_notifications` (60 с або 5 хв — [Q-12](open-questions.md#q-12)), `sweep_inactive` (щодня 00:15 Київ), `account-cleanup` (щодня, наприклад 00:30 Київ; автовидалення + порожні Auth-акаунти за [Q-08](open-questions.md#q-08)), `purge_old` (щодня 03:15), `rollup_stats` (щодня 00:30), `health_check` (щогодини). Перевірити `cron.job_run_details` і що виклики Edge доходять (лог Edge).
 6. **Google OAuth:** налаштувати OAuth client у Google Cloud; додати в Supabase Auth redirect URLs (`https://<prod-origin>/auth/callback` або шлях PWA) і дозволені origin-и; перевірити вхід на тестовому акаунті.
 7. **PWA:** задеплоїти на Cloudflare Pages; задати публічні змінні (URL, anon key, VAPID public, `appOrigin`); переконатися, що `https://<prod-origin>/sw.js` віддається з правильним scope і MIME; перевірити публічні екрани без SDK і вхід.
-8. **Адмінка:** задеплоїти окремий приватний проєкт; задати URL/anon key; обмежити доступ (Zero Trust/Cloudflare Access або інший шар); створити першого адміна SQL (`UPDATE svitlosk.profiles SET role = 'admin' WHERE user_id = '…'`) — профіль має існувати (спершу користувач приймає згоду). Перевірити A1–A3, паузу, блокування на тестовому користувачі.
+8. **Адмінка:** на старті — Supabase Dashboard і простий адмін-розділ у PWA; створити першого адміна SQL (`UPDATE svitlosk2.profiles SET role = 'admin' WHERE user_id = '…'`) — профіль має існувати (спершу користувач приймає згоду). Перевірити A1–A3, паузу, блокування на тестовому користувачі.
 9. **Парсер:** передати йому URL `ingest-schedule` і секрет; виконати тестовий ingest; перевірити `ingest_log`, появу знімка, звірку, тестовий push на тестовий пристрій.
 10. **Спостереження:** налаштувати алерти/повідомлення, зовнішній пінг, перевірити «Стан системи». Провести учбове відновлення з бекапу.
 11. **Пілот:** відкрити обмеженій групі; стежити p50/p95, пропуски, скарги; лише потім — публічний запуск.
@@ -241,9 +241,10 @@
 
 ## 13. Відкриті питання експлуатації
 
+- **Схема `svitlosk2`**, бюджет **0 грн** (Supabase Free + Cloudflare Pages Free + GitHub Free), аудиторія до 1000 клієнтів.
 - [Q-07](open-questions.md#q-07) — скільки й які саме адмін-акаунти; хто резервний.
-- [Q-09](open-questions.md#q-09) — контакт для алертів/підтримки, володілець даних.
-- [Q-11](open-questions.md#q-11) — окремий staging-проєкт у межах 2 безкоштовних проєктів.
+- [Q-09](open-questions.md#q-09) — контакт `SvitloSk@proton.me` підтверджено; володілець даних і фінальні юридичні тексти перед запуском.
+- [Q-11](open-questions.md#q-11) — **вирішено**: новий окремий проєкт Supabase Free (поруч зі старим).
 - [Q-12](open-questions.md#q-12) — частота звірки, batch, паралельність; впливає на бюджет Edge.
 - Невирішене в документі: конкретні хостинг бекапів і канал алертів — визначаються власником до запуску (не є архітектурним рішенням модуля).
 

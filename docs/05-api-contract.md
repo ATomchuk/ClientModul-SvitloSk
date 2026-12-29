@@ -1,6 +1,6 @@
 # 05 — API-контракт
 
-> **Статус:** чернетка v0.1 (на погодженні) · 27.12.2026  
+> **Статус:** погоджено v0.2 · 29.12.2026  
 > **Пов’язані:** [02 — Архітектура](02-architecture.md) · [03 — Доменна модель](03-domain-model.md) · [04 — Рушій сповіщень](04-notification-engine.md) · [06 — Модель даних](06-data-model.md) · [07 — Безпека](07-security-and-privacy.md)  
 > **Рішення:** [ADR-0008](decisions/0008-client-api-lifecycle.md)
 
@@ -12,7 +12,7 @@
 4. **Ініціалізація.** SDK імпортується динамічно лише для входу/кабінету. `init(config)` перевіряє сумісність схеми й отримує публічну конфігурацію; до успішного `init` інші методи повертають `NOT_INITIALIZED`.
 5. **Час.** Моменти — ISO 8601 із зсувом або `Z`; дати — `YYYY-MM-DD`; локальний час — `HH:MM` у `Europe/Kyiv`. Сервер приймає лише ISO-моменти, не «локальний рядок без зони».
 6. **Версіонування.** Версія SDK — семантична (`major.minor.patch`). Публічні типи й коди помилок змінюються сумісно в межах `major`. `init` повертає `SCHEMA_INCOMPATIBLE`, якщо версія SDK несумісна зі схемою БД. Невідомий код помилки PWA трактує як `INTERNAL`.
-7. **Ідемпотентність.** Повторний виклик із тим самим наміром не створює дублікатів: `acceptConsent`, `enablePush`, `requestDeletion` (у межах вікна), `createLocation` з тим самим `clientRequestId` (див. 2.5), `ingest-schedule`.
+7. **Ідемпотентність.** Повторний виклик із тим самим наміром не створює дублікатів: `acceptConsent`, `enablePush`, `createLocation` з тим самим `clientRequestId` (див. 2.5), `ingest-schedule`.
 
 **Нормативні вимоги контракту:**
 
@@ -51,7 +51,6 @@ export type ErrorCode =
   | 'ACCOUNT_BLOCKED'
   | 'CONSENT_REQUIRED'
   | 'CONSENT_VERSION_MISMATCH'
-  | 'DELETION_PENDING'
   | 'INVALID_STATE'
   | 'VALIDATION_ERROR'
   | 'NOT_FOUND'
@@ -124,14 +123,17 @@ export function init(config: SdkConfig): Promise<Result<Sdk>>;
 
 ```ts
 export type AccessState =
-  | 'guest' | 'needs_consent' | 'active' | 'deletion_pending' | 'blocked';
+  | 'guest' | 'needs_consent' | 'active' | 'blocked';
 
 export interface AccessSnapshot {
   state: AccessState;
   currentConsentVersion: string;
   acceptedConsentVersion: string | null; // null для guest/першого входу
-  isConsentUpdate: boolean;              // true: профіль є, версія згоди застаріла
-  deletionRequestedAt: string | null;    // лише для deletion_pending
+  isConsentUpdate: boolean;              // true: профіль є, версія згоди відрізняється
+  /** true, коли до автовидалення за неактивністю лишилося ≤ 14 днів. */
+  inactivityWarningActive: boolean;
+  /** Планова дата автовидалення (ISO 8601), якщо попередження активне. */
+  inactivityDeletionAt: string | null;
 }
 
 export interface Profile {
@@ -162,6 +164,8 @@ export interface LocationInput {
   leadMinutes: number;
   quietHours: QuietHours | null;
   isActive?: boolean;             // типово true при створенні
+  /** Необов’язковий UUID спроби для ідемпотентності створення (див. 2.5). */
+  clientRequestId?: string;
 }
 
 export type LocationPatch = Partial<LocationInput>;
@@ -192,6 +196,7 @@ export type FeedbackCategory = 'bug' | 'idea' | 'other';
 | Метод | Вхід | Успіх `data` | Примітка |
 |---|---|---|---|
 | `init(config)` (статична) | `SdkConfig` | `Sdk` | див. 2.2 |
+| `info` (readonly поле) | — | `InitInfo` | версія SDK/схеми, `consentVersion`, ліміти, `serverTime` |
 | `getAccessState()` | — | `AccessSnapshot` | перевіряє сесію + сервер |
 | `onAccessStateChange(cb)` | `(snapshot) => void` | `() => void` | подія при зміні стану/сесії |
 | `signInWithGoogle(redirectTo?)` | `string?` | `{ redirecting: true }` | ініціює OAuth-редирект; після повернення — `getAccessState()` |
@@ -212,8 +217,7 @@ export type FeedbackCategory = 'bug' | 'idea' | 'other';
 | `disablePush()` | — | `PushStatus` | відв’язує поточний пристрій; ставить `disabled` |
 | `syncPush()` | — | `PushStatus` | звіряє локальну підписку із сервером; не відновлює після `disabled` |
 | `sendTestPush()` | — | `{ accepted: true; cooldownSeconds: number }` | 1 раз на 5 хв на пристрій |
-| `requestDeletion()` | — | `{ requestedAt: string }` | `deletion_pending`; підписки відв’язуються |
-| `cancelDeletion()` | — | `AccessSnapshot` | лише поки `pending` |
+| `deleteAccount()` | — | `{ deleted: true }` | миттєве незворотне самовидалення через Edge `delete-account` (JWT) |
 | `confirmStay()` | — | `{ stayConfirmedAt: string }` | «Залишити акаунт»; скидає цикл неактивності |
 | `submitFeedback(input)` | `{ category; text }` | `{ id: string; createdAt: string }` | ліміт 5/24 год |
 | `onLocationsChange(cb)` | `(locations) => void` | `() => void` | після успішних змін локацій |
@@ -236,8 +240,8 @@ export type FeedbackCategory = 'bug' | 'idea' | 'other';
 - **`getPushStatus()`** — не має побічних ефектів і не запитує дозвіл. Порядок визначення: непідтримуваний контекст → `unsupported`; iOS не standalone → `needs_ios_install`; `Notification.permission === 'denied'` → `denied`; локальний маркер `disabled` → `disabled`; немає дозволу → `default`; дозвіл є, але підписки немає або сервер не підтверджує → `lost`; інакше `subscribed`. Мережева помилка під час серверної звірки повертає `NETWORK_ERROR`, не змінює локальний стан і не переводить у `lost`; PWA показує останній відомий стан із позначкою «не вдалося перевірити».
 - **`disablePush()`** — відв’язує endpoint на сервері, робить `unsubscribe()` локально (best-effort), виставляє маркер `disabled`. Якщо мережева відв’язка не вдалася, локальна підписка все одно скасовується, щоб припинити доставку; серверний запис стане недійсним після 404/410.
 - **`syncPush()`** — викликається PWA при відкритті кабінету/поверненні фокусу й після події `pushsubscriptionchange` у service worker. Порівнює локальну підписку з сервером: якщо локальна змінилася — реєструє нову; якщо локальної немає, а сервер вважає пристрій активним — повертає `lost`; якщо маркер `disabled` — нічого не робить і повертає `disabled`.
-- **`requestDeletion()`** — після успіху стан `deletion_pending`, підписки відв’язуються. Повторний виклик, поки запит `pending`, повертає `INVALID_STATE` або той самий `requestedAt` (ідемпотентність у межах 24 год — див. 3.3).
-- **`confirmStay()`** — доступний лише `active` (або `deletion_pending`? ні: лише активний акаунт; для `deletion_pending` спочатку скасувати запит). Оновлює `stay_confirmed_at`.
+- **`deleteAccount()`** — викликає Edge Function `delete-account` із JWT поточного користувача. Сервер миттєво видаляє Auth-акаунт через Admin API (БД каскадно видаляє всі дані) і записує знеособлений UUID у `audit_log`; останнього активного `admin` видалити заборонено (`INVALID_STATE`). Після успіху SDK завершує локальну сесію.
+- **`confirmStay()`** — доступний для `active`. Оновлює `stay_confirmed_at` і скидає `inactivityWarningActive`.
 - **`submitFeedback(input)`** — `category` з переліку, `text` 1–2000 символів після trim; HTML не інтерпретується, зберігається як текст.
 
 ### 2.5. Ідемпотентність створення локації
@@ -246,7 +250,7 @@ export type FeedbackCategory = 'bug' | 'idea' | 'other';
 
 ### 2.6. Події SDK
 
-- `onAccessStateChange(cb)` — спрацьовує при зміні стану доступу, вході/виході, після `acceptConsent`/`declineConsent`/`requestDeletion`/`cancelDeletion` та при оновленні сесії, що змінило `AccessState`. Не спрацьовує на кожне мережеве оновлення, якщо стан не змінився.
+- `onAccessStateChange(cb)` — спрацьовує при зміні стану доступу, вході/виході, після `acceptConsent`/`declineConsent`/`deleteAccount` та при оновленні сесії, що змінило `AccessState`. Не спрацьовує на кожне мережеве оновлення, якщо стан не змінився.
 - `onPushStatusChange(cb)` — після зміни `PushStatus`; також при `visibilitychange`/`focus`, якщо PWA викликала `syncPush()`.
 - `onLocationsChange(cb)` — після успішних `createLocation`/`updateLocation`/`deleteLocation` і після `syncLocations()` (якщо додано).
 - Слухачі не повинні блокувати обробник; SDK не гарантує порядок між різними типами подій. Після `dispose()` жоден слухач не викликається.
@@ -274,9 +278,8 @@ if (!access.ok) return showError(access.error);
 switch (access.data.state) {
   case 'guest': /* кнопка входу */ break;
   case 'needs_consent': /* екран згоди з access.data.currentConsentVersion */ break;
-  case 'deletion_pending': /* екран із cancelDeletion() */ break;
   case 'blocked': /* контакт і вихід */ break;
-  case 'active': /* кабінет */ break;
+  case 'active': /* кабінет; якщо access.data.inactivityWarningActive — показати «Залишити акаунт» */ break;
 }
 
 sdk.onAccessStateChange((snapshot) => render(snapshot));
@@ -290,7 +293,6 @@ sdk.onAccessStateChange((snapshot) => render(snapshot));
 | `NOT_AUTHENTICATED` | скидає локальний стан сесії на `guest` | перехід на вхід |
 | `ACCOUNT_BLOCKED` | стан `blocked` | екран блокування + контакт |
 | `CONSENT_REQUIRED` / `CONSENT_VERSION_MISMATCH` | оновлює `AccessSnapshot` | екран згоди з актуальною версією |
-| `DELETION_PENDING` | стан `deletion_pending` | екран скасування |
 | `RATE_LIMITED` | нічого | показує таймер `retryAfterSeconds` |
 | `SCHEMA_INCOMPATIBLE` | блокує роботу SDK | просить оновити застосунок |
 | `INTERNAL` | логує `requestId` без персональних даних | загальна помилка, можливість повторити |
@@ -306,7 +308,7 @@ sdk.onAccessStateChange((snapshot) => render(snapshot));
 | `QUIET_RANGE_INVALID` | `from = to` або некоректний `HH:MM` | `{ field: 'quietHours' }` |
 | `VALIDATION_ERROR` | довжина/формат/невідоме поле/порожній патч | `{ field, reason }` |
 | `NOT_FOUND` | локації немає або вона чужа; профіль відсутній | — |
-| `INVALID_STATE` | дія недопустима в поточному стані (напр., `cancelDeletion` без запиту) | `{ currentState }` |
+| `INVALID_STATE` | дія недопустима в поточному стані (напр., `deleteAccount` останнім активним `admin`) | `{ currentState }` |
 | `FEEDBACK_LIMIT_REACHED` | 6-те звернення за 24 години | `{ limit: 5, retryAfterSeconds }` |
 | `TEST_PUSH_COOLDOWN` | тестовий push частіше ніж раз на 5 хв | `{ retryAfterSeconds }` |
 | `PUSH_PERMISSION_DENIED` | користувач відхилив або браузер заблокував дозвіл | `{ reason: 'denied' \| 'dismissed' }` |
@@ -318,7 +320,7 @@ sdk.onAccessStateChange((snapshot) => render(snapshot));
 | `CONSENT_VERSION_MISMATCH` | передано не поточну версію | `{ currentVersion }` |
 | `SCHEMA_INCOMPATIBLE` | версія SDK несумісна зі схемою | `{ sdkVersion, schemaVersion }` |
 
-Коди `ACCOUNT_BLOCKED`, `CONSENT_REQUIRED`, `DELETION_PENDING`, `NOT_AUTHENTICATED`, `FORBIDDEN` описані в 2.1/3.2.
+Коди `ACCOUNT_BLOCKED`, `CONSENT_REQUIRED`, `NOT_AUTHENTICATED`, `FORBIDDEN` описані в 2.1/3.2.
 
 ## 5. Сповіщення й payload
 
@@ -386,7 +388,7 @@ Push-payload — компактний JSON (UTF-8), цільовий розмі�
 | `createLocation`/`updateLocation`/`deleteLocation` (разом) | 30 / годину | користувач | `RATE_LIMITED` |
 | `submitFeedback` | 5 / 24 год | користувач | `FEEDBACK_LIMIT_REACHED` |
 | `sendTestPush` | 1 / 5 хв; додатково 10 / год | користувач + endpoint | `TEST_PUSH_COOLDOWN` / `RATE_LIMITED` |
-| `requestDeletion` | 1 / 24 год (успішних запитів) | користувач | `RATE_LIMITED` |
+| `delete-account` (self) | 3 / 24 год | користувач | `RATE_LIMITED` |
 | `register_subscription` | 60 / годину | користувач | `RATE_LIMITED` |
 | `acceptConsent` | 10 / годину | користувач | `RATE_LIMITED` |
 | `confirmStay` | 30 / годину | користувач | `RATE_LIMITED` |
@@ -413,33 +415,45 @@ Push-payload — компактний JSON (UTF-8), цільовий розмі�
 | Повтори парсера | мережа, `5xx`, `429`: до 3 разів із паузами 10/30/90 с |
 | Ідемпотентність | за власним `content_hash` (не за `block_hash` парсера) |
 
-Тіло запиту:
+Тіло запиту (реальний формат `ATomchuk/Parser-SvitloSk-2`, `data_contract 1.4`):
 
 ```json
 {
   "event": "datasets_updated",
-  "sent_at": "2026-12-27T18:05:12+02:00",
-  "run_id": "2026-12-27T16:05:00Z-1234",
+  "sent_at": "2026-12-29T21:25:12+02:00",
+  "run_id": "2026-12-29T19:25:00Z-1234",
   "datasets": [
     {
       "key": "gpv/tomorrow",
       "manifest": {
         "path": "data/gpv/tomorrow.json",
         "schema_version": "1.0",
-        "generated_at": "2026-12-27T18:05:01+02:00",
-        "date": "2026-12-28",
-        "status": "initial",
-        "revision": 1,
-        "block_hash": "…"
+        "sha256": "4fd9ea35a17b3a330dff7ec6854e70e971dc222503741ae6aad08444344d8275",
+        "generated_at": "2026-12-29T21:23:27+02:00",
+        "date": "2026-12-30",
+        "status": "ok"
       },
       "content": {
-        "date": "2026-12-28",
+        "schema_version": "1.0",
+        "dataset": "gpv",
+        "slice": "tomorrow",
+        "date": "2026-12-30",
         "status": "initial",
         "revision": 1,
+        "generated_at": "2026-12-29T21:23:27+02:00",
+        "source_url": "https://hoe.com.ua/page/pogodinni-vidkljuchennja",
         "subqueues": {
-          "3.1": [{ "from": "08:00", "to": "09:00" }],
-          "3.2": [{ "from": "23:00", "to": "24:00" }]
-        }
+          "3.1": {
+            "intervals": [{ "from": "14:00", "to": "17:00" }],
+            "grid_48": "111111111111111111111111111100000011111111111111"
+          },
+          "4.1": {
+            "intervals": [{ "from": "22:00", "to": "24:00" }],
+            "grid_48": "111111111111111111111111111111111111111111110000"
+          }
+        },
+        "changed_subqueues": ["3.1", "4.1"],
+        "revisions_summary": []
       }
     }
   ]
@@ -447,8 +461,9 @@ Push-payload — компактний JSON (UTF-8), цільовий розмі�
 ```
 
 - `datasets` — 1..2 елементи; `key` ∈ `{gpv/today, gpv/tomorrow}`; дублікати й невідомі ключі — `400`.
-- `manifest` — метадані маніфесту; модуль використовує `date`, `revision`, `status`, `generated_at` для журналу, але рішення про вміст ухвалює за `content` і власним хешем. Відсутність `revision`/`block_hash`/`changed_subqueues` у маніфесті не робить запит невалідним, якщо `content` повний.
-- `content` — повний вміст файлу; **обов’язкові поля**: `date`, `status`, `revision`, `subqueues` (object: код → масив `{from, to}`), `grid_48` (для звичайних днів; перевіряється на узгодженість) і `changed_subqueues` (необов’язкове, лише підказка). Якщо фактичний формат парсера відрізняється, Edge Function містить адаптер; остаточна форма — [Q-10](open-questions.md#q-10).
+- `manifest` — метадані маніфесту (`status` у маніфесті буває `"ok"` або `"waiting"`; `revision` міститься саме в `content`). Модуль ухвалює рішення за `content` і власним `content_hash`.
+- `content` — повний вміст файлу `data/gpv/{today,tomorrow}.json` (`schemas/gpv-slice.schema.json`); **обов’язкові поля**: `date`, `status`, `revision`, `subqueues` (мапа 12 кодів на `{ intervals: [{ from, to }], grid_48 }`). `changed_subqueues` і `revisions_summary` — необов’язкові діагностичні поля.
+- Основна доставка — `curl POST` у workflow `Parser-SvitloSk-2` (`gpv-today.yml`, `gpv-tomorrow.yml`, `daily-rollover.yml`) із `continue-on-error: true`. Резервний шлях (опційно) — читання `https://atomchuk.github.io/Parser-SvitloSk-2/data/manifest.json` та відповідних JSON ([Q-10](open-questions.md#q-10)).
 - `date` у `manifest` і `content` має збігатися; `key` має відповідати даті (для `today` — поточна київська дата на момент прийому, для `tomorrow` — наступна; розбіжність → `400 date_key_mismatch`, окрім вікна зміни доби, коли приймається будь-яка з двох).
 - Невідомі додаткові поля в `content` ігноруються (сумісність у межах `minor`), але не впливають на хеш.
 
@@ -495,8 +510,8 @@ Push-payload — компактний JSON (UTF-8), цільовий розмі�
 | Функція | Призначення | Основні параметри/результат |
 |---|---|---|
 | `admin_get_system_status()` | метрики «Стану системи» (розділ 10 [04](04-notification-engine.md#10-метрики-стану-системи)) | об’єкт метрик; без персональних даних, крім агрегатів |
-| `admin_list_users(p_search, p_filter, p_sort, p_cursor, p_limit)` | список користувачів | сторінки ≤ 50; фільтри `deletion_pending`, `blocked`; сортування за реєстрацією/останнім входом; email повністю |
-| `admin_get_user(p_user_id)` | картка користувача | email, дати, статус, локації, підписки (без ключів!), згода, запит на видалення |
+| `admin_list_users(p_search, p_filter, p_sort, p_cursor, p_limit)` | список користувачів | сторінки ≤ 50; фільтр `blocked`; сортування за реєстрацією/останнім входом; email повністю |
+| `admin_get_user(p_user_id)` | картка користувача | email, дати, статус, локації, підписки (без ключів!), згода |
 | `admin_list_feedback(p_status, p_cursor, p_limit)` | звернення | ≤ 50; перші 100 символів у списку; картка — повний текст |
 | `admin_update_feedback_status(p_id, p_status)` | `new → read → closed` | запис в `audit_log` |
 | `admin_list_recent_events(p_limit)` | 50 останніх подій `audit_log` + `ingest_log` | без секретів; тип, час, короткий опис |
@@ -510,7 +525,7 @@ Push-payload — компактний JSON (UTF-8), цільовий розмі�
 |---|---|---|
 | `admin-block` | `p_user_id`, `p_reason?` | `status = blocked`, бан у Auth, відв’язка всіх підписок, скасування `pending`; не можна заблокувати останнього `admin`; аудит |
 | `admin-unblock` | `p_user_id` | зняття бану, `status = active`; push треба ввімкнути знову; аудит |
-| `admin-delete` | `p_user_id`, `p_reason?` | видалення Auth-користувача через Admin API, каскад даних; працює й для запиту користувача; не можна видалити останнього `admin`; аудит із знеособленим UUID |
+| `admin-delete` | `p_user_id`, `p_reason?` | видалення Auth-користувача через Admin API, каскад даних; не можна видалити останнього `admin`; аудит із знеособленим UUID |
 | `admin-set-paused` | `p_paused: boolean`, `p_reason: string` (до 200 симв.) | зміна `sending_paused`; причина обов’язкова і при паузі, і при відновленні; аудит; банер у «Стані системи» |
 | `account-cleanup` (службова, **не** адмінська) | без користувацьких параметрів; автентифікація `x-cleanup-secret` | автовидалення Auth-акаунтів після 12 міс неактивності (крім `admin`) і, за [Q-08](open-questions.md#q-08), порожніх Auth-акаунтів без профілю старших за 24 год; виклик із `pg_cron`/`pg_net`; не приймає JWT користувача |
 
@@ -537,7 +552,7 @@ Push-payload — компактний JSON (UTF-8), цільовий розмі�
 | `enablePush` | `register_subscription(p_subscription, p_platform)` | RPC |
 | `disablePush` | `detach_subscription(p_endpoint)` | RPC |
 | `sendTestPush` | Edge `test-push` | Edge |
-| `requestDeletion` / `cancelDeletion` | `request_deletion()`, `cancel_deletion()` | RPC |
+| `deleteAccount` | Edge `delete-account` | Edge (JWT) |
 | `confirmStay` | `confirm_stay()` | RPC |
 | `submitFeedback` | `submit_feedback(p_category, p_text)` | RPC |
 | *(адмінка)* | `admin_*` RPC + Edge `admin-block`, `admin-unblock`, `admin-delete`, `admin-set-paused` | — |
@@ -560,4 +575,5 @@ Push-payload — компактний JSON (UTF-8), цільовий розмі�
 ## Історія змін
 
 - 27.12.2026 — первинна редакція (v0.1, на погодженні). Створено в межах підготовки документаційного каркаса; код ще не реалізовано.
+- 29.12.2026 — редакція v0.2 (погоджено): схема `svitlosk2`, 4 стани `AccessState`, `sdk.info`, `clientRequestId?` у `LocationInput`, `inactivityWarningActive`/`inactivityDeletionAt` в `AccessSnapshot`, миттєве `deleteAccount()` (`delete-account`), реальний формат `Parser-SvitloSk-2` у §7.
 - 28.12.2026 — Q-14 закрито (публічний репозиторій, MIT); уточнено посилання на відкриті питання контракту.

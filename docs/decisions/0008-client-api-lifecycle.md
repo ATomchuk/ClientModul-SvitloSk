@@ -1,7 +1,7 @@
 # ADR-0008 — Життєвий цикл і публічний контракт SDK
 
-- **Статус:** запропоновано
-- **Дата:** 27.12.2026
+- **Статус:** прийнято
+- **Дата:** 29.12.2026
 - **Пов’язані:** [03 §3](../03-domain-model.md#3-обліковий-запис-і-доступ), [05](../05-api-contract.md), [07](../07-security-and-privacy.md), [08](../08-pwa-integration.md), [Q-01](../open-questions.md#q-01), [Q-06](../open-questions.md#q-06), [Q-09](../open-questions.md#q-09), [Q-15](../open-questions.md#q-15)
 
 ## Контекст
@@ -43,17 +43,18 @@ SDK викликається з PWA (React/Vue/vanilla — байдуже) і м
 
 ```ts
 interface AccessSnapshot {
-  state: 'guest' | 'needs_consent' | 'active' | 'deletion_pending' | 'blocked';
+  state: 'guest' | 'needs_consent' | 'active' | 'blocked';
   currentConsentVersion: string;
   acceptedConsentVersion: string | null;
   isConsentUpdate: boolean;
-  deletionRequestedAt: string | null;
+  inactivityWarningActive: boolean;
+  inactivityDeletionAt: string | null;
 }
 ```
 
 - Джерело істини — сервер + Auth-сесія; SDK не вигадує стан. `getAccessState()` оновлює знімок; `onAccessStateChange` повідомляє при зміні.
 - `needs_consent` розрізняє перший вхід (`isConsentUpdate=false`) і нову версію (`true`), бо наслідки відмови різні.
-- `deletion_pending` несе дату запиту; `blocked` — без зайвих деталей.
+- `active` містить `inactivityWarningActive` і `inactivityDeletionAt` для показу екрана «Залишити акаунт»; `blocked` — без зайвих деталей.
 - `getAccessState()` при мережевій помилці повертає `NETWORK_ERROR`, а не `guest`: невідомість не дорівнює виходу.
 
 ### 4. Серверна публічна конфігурація
@@ -77,9 +78,9 @@ interface AccessSnapshot {
 
 ### 7. Ідемпотентність і життєвий цикл акаунта
 
-- `createLocation` підтримує необов’язковий `clientRequestId`; `acceptConsent`/`register_subscription`/`requestDeletion` ідемпотентні в межах правил.
+- `createLocation` підтримує необов’язковий `clientRequestId`; `acceptConsent`/`register_subscription` ідемпотентні в межах правил.
 - `signOut()` намагається відв’язати поточний endpoint; якщо не вдалося — локально скасовує підписку; інші пристрої не зачіпає. `dispose()` не виходить із сесії.
-- `requestDeletion` → `deletion_pending`, `cancelDeletion` → `active`/`needs_consent`, `confirmStay` — лише `active` (для `deletion_pending` спершу скасувати запит).
+- `deleteAccount()` → Edge `delete-account` (миттєве незворотне самовидалення без 7-денної черги адміна); `confirmStay()` — для `active`. Публічна конфігурація доступна через `sdk.info`.
 
 ### 8. Транспорт і безпека
 
@@ -121,4 +122,5 @@ interface AccessSnapshot {
 
 ## Історія змін
 
+- 29.12.2026 — **прийнято** власником у межах погодження v0.2 (4 стани `AccessState`, `sdk.info`, `inactivityWarningActive`/`inactivityDeletionAt`, миттєве `deleteAccount()`).
 - 27.12.2026 — запропоновано (первинна редакція).
