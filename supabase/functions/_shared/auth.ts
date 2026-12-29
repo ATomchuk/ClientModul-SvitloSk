@@ -40,3 +40,28 @@ export async function verifyUserFromRequest(
 
   return { user: data.user, errorCode: null };
 }
+
+export async function requireAdminFromRequest(
+  req: Request,
+): Promise<{ user: User | null; admin: SupabaseClient | null; status: number; errorCode: string | null }> {
+  const { user, errorCode } = await verifyUserFromRequest(req);
+  if (!user || errorCode) {
+    return { user: null, admin: null, status: 401, errorCode: errorCode ?? 'NOT_AUTHENTICATED' };
+  }
+
+  const admin = getAdminClient();
+  const { data: profile, error } = await admin
+    .from('profiles')
+    .select('role, status')
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  if (error) {
+    return { user: null, admin: null, status: 500, errorCode: 'INTERNAL' };
+  }
+  if (!profile || profile.role !== 'admin' || profile.status !== 'active') {
+    return { user: null, admin: null, status: 403, errorCode: 'FORBIDDEN' };
+  }
+
+  return { user, admin, status: 200, errorCode: null };
+}
