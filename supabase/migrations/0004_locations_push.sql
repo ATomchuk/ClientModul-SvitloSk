@@ -5,8 +5,8 @@ CREATE TABLE IF NOT EXISTS svitlosk2.locations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES svitlosk2.profiles(user_id) ON DELETE CASCADE,
   name text NOT NULL CHECK (
-    pg_catalog.char_length(pg_catalog.btrim(name)) BETWEEN 1 AND 30
-    AND name !~ '[\x00-\x1F\x7F]'
+    char_length(pg_catalog.btrim(name)) BETWEEN 1 AND 30
+    AND name !~ '[\x01-\x1F\x7F]'
   ),
   subqueue text NOT NULL REFERENCES svitlosk2.subqueues(code),
   lead_minutes smallint NOT NULL REFERENCES svitlosk2.lead_options(minutes),
@@ -36,14 +36,14 @@ CREATE TABLE IF NOT EXISTS svitlosk2.push_subscriptions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NULL REFERENCES svitlosk2.profiles(user_id) ON DELETE CASCADE,
   endpoint text NOT NULL UNIQUE CHECK (
-    pg_catalog.char_length(endpoint) BETWEEN 10 AND 2048
+    char_length(endpoint) BETWEEN 10 AND 2048
     AND endpoint ~ '^https://'
   ),
-  p256dh text NOT NULL CHECK (pg_catalog.char_length(p256dh) BETWEEN 16 AND 512),
-  auth text NOT NULL CHECK (pg_catalog.char_length(auth) BETWEEN 8 AND 256),
-  origin text NOT NULL CHECK (pg_catalog.char_length(origin) BETWEEN 8 AND 256),
+  p256dh text NOT NULL CHECK (char_length(p256dh) BETWEEN 16 AND 512),
+  auth text NOT NULL CHECK (char_length(auth) BETWEEN 8 AND 256),
+  origin text NOT NULL CHECK (char_length(origin) BETWEEN 8 AND 256),
   platform text NOT NULL CHECK (platform IN ('android', 'ios', 'desktop', 'other')),
-  user_agent text NULL CHECK (user_agent IS NULL OR pg_catalog.char_length(user_agent) <= 512),
+  user_agent text NULL CHECK (user_agent IS NULL OR char_length(user_agent) <= 512),
   failed_count smallint NOT NULL DEFAULT 0 CHECK (failed_count >= 0),
   created_at timestamptz NOT NULL DEFAULT now(),
   last_seen_at timestamptz NULL,

@@ -32,7 +32,7 @@ BEGIN
       SELECT max(i.received_at) FROM svitlosk2.ingest_log i
       WHERE i.result IN ('accepted', 'accepted_revision')
     ),
-    'queueCounts', pg_catalog.coalesce(
+    'queueCounts', COALESCE(
       (
         SELECT pg_catalog.jsonb_object_agg(status::text, cnt)
         FROM (
@@ -62,19 +62,19 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_limit integer := LEAST(GREATEST(pg_catalog.coalesce(p_limit, 25), 1), 50);
+  v_limit integer := LEAST(GREATEST(COALESCE(p_limit, 25), 1), 50);
   v_items jsonb;
 BEGIN
   IF NOT svitlosk2.is_admin() THEN
     RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = 'P0001';
   END IF;
 
-  SELECT pg_catalog.coalesce(pg_catalog.jsonb_agg(row_data), '[]'::jsonb)
+  SELECT COALESCE(pg_catalog.jsonb_agg(row_data), '[]'::jsonb)
   INTO v_items
   FROM (
     SELECT pg_catalog.jsonb_build_object(
       'userId', p.user_id,
-      'email', pg_catalog.coalesce(u.email, ''),
+      'email', COALESCE(u.email, ''),
       'role', p.role,
       'status', p.status,
       'lastSignInAt', u.last_sign_in_at,
@@ -116,7 +116,7 @@ BEGIN
 
   SELECT pg_catalog.jsonb_build_object(
     'userId', p.user_id,
-    'email', pg_catalog.coalesce(u.email, ''),
+    'email', COALESCE(u.email, ''),
     'role', p.role,
     'status', p.status,
     'consentVersion', p.consent_version,
@@ -125,13 +125,13 @@ BEGIN
     'stayConfirmedAt', p.stay_confirmed_at,
     'tomorrowNotify', p.tomorrow_notify,
     'createdAt', p.created_at,
-    'locations', pg_catalog.coalesce(
+    'locations', COALESCE(
       (SELECT pg_catalog.jsonb_agg(svitlosk2._format_location(l) ORDER BY l.created_at)
        FROM svitlosk2.locations l WHERE l.user_id = p.user_id),
       '[]'::jsonb
     ),
     -- Never expose endpoint, p256dh, or auth keys even to admins.
-    'subscriptions', pg_catalog.coalesce(
+    'subscriptions', COALESCE(
       (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
          'id', s.id,
          'platform', s.platform,
@@ -170,14 +170,14 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_limit integer := LEAST(GREATEST(pg_catalog.coalesce(p_limit, 25), 1), 50);
+  v_limit integer := LEAST(GREATEST(COALESCE(p_limit, 25), 1), 50);
   v_items jsonb;
 BEGIN
   IF NOT svitlosk2.is_admin() THEN
     RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = 'P0001';
   END IF;
 
-  SELECT pg_catalog.coalesce(pg_catalog.jsonb_agg(row_data), '[]'::jsonb)
+  SELECT COALESCE(pg_catalog.jsonb_agg(row_data), '[]'::jsonb)
   INTO v_items
   FROM (
     SELECT pg_catalog.jsonb_build_object(
@@ -248,14 +248,14 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_limit integer := LEAST(GREATEST(pg_catalog.coalesce(p_limit, 50), 1), 50);
+  v_limit integer := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 50);
   v_items jsonb;
 BEGIN
   IF NOT svitlosk2.is_admin() THEN
     RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = 'P0001';
   END IF;
 
-  SELECT pg_catalog.coalesce(pg_catalog.jsonb_agg(ev), '[]'::jsonb)
+  SELECT COALESCE(pg_catalog.jsonb_agg(ev), '[]'::jsonb)
   INTO v_items
   FROM (
     SELECT * FROM (

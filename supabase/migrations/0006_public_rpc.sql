@@ -102,7 +102,7 @@ AS $$
     'consentVersion', s.consent_version,
     'limits', pg_catalog.jsonb_build_object(
       'maxLocations', s.max_locations,
-      'leadOptions', pg_catalog.coalesce(
+      'leadOptions', COALESCE(
         (
           SELECT pg_catalog.jsonb_agg(lo.minutes ORDER BY lo.sort_order)
           FROM svitlosk2.lead_options lo
@@ -264,7 +264,7 @@ DECLARE
   v_result jsonb;
 BEGIN
   SELECT pg_catalog.jsonb_build_object(
-    'email', pg_catalog.coalesce(u.email, ''),
+    'email', COALESCE(u.email, ''),
     'defaultSubqueue', p.default_subqueue,
     'tomorrowNotify', p.tomorrow_notify,
     'consentVersion', p.consent_version,
@@ -359,7 +359,7 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT pg_catalog.coalesce(
+  SELECT COALESCE(
     pg_catalog.jsonb_agg(
       pg_catalog.jsonb_build_object(
         'code', sq.code,
@@ -381,7 +381,7 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT pg_catalog.coalesce(
+  SELECT COALESCE(
     pg_catalog.jsonb_agg(lo.minutes ORDER BY lo.sort_order),
     '[]'::jsonb
   )
@@ -423,7 +423,7 @@ AS $$
 DECLARE
   v_uid uuid := svitlosk2._require_active_user();
 BEGIN
-  RETURN pg_catalog.coalesce(
+  RETURN COALESCE(
     (
       SELECT pg_catalog.jsonb_agg(svitlosk2._format_location(l) ORDER BY l.created_at ASC, l.id ASC)
       FROM svitlosk2.locations l
@@ -491,8 +491,8 @@ BEGIN
             DETAIL = pg_catalog.jsonb_build_object('limit', v_max_locations)::text;
   END IF;
 
-  v_name := pg_catalog.btrim(pg_catalog.coalesce(p_input ->> 'name', ''));
-  IF pg_catalog.char_length(v_name) NOT BETWEEN 1 AND 30 OR v_name ~ '[\x00-\x1F\x7F]' THEN
+  v_name := pg_catalog.btrim(COALESCE(p_input ->> 'name', ''));
+  IF char_length(v_name) NOT BETWEEN 1 AND 30 OR v_name ~ '[\x01-\x1F\x7F]' THEN
     RAISE EXCEPTION 'VALIDATION_ERROR'
       USING ERRCODE = 'P0001',
             DETAIL = '{"field":"name","reason":"length_or_control_chars"}'::text;
@@ -516,7 +516,7 @@ BEGIN
   IF v_lead IS NULL OR NOT EXISTS (
     SELECT 1 FROM svitlosk2.lead_options lo WHERE lo.minutes = v_lead AND lo.is_enabled = true
   ) THEN
-    SELECT pg_catalog.coalesce(pg_catalog.jsonb_agg(lo.minutes ORDER BY lo.sort_order), '[]'::jsonb)
+    SELECT COALESCE(pg_catalog.jsonb_agg(lo.minutes ORDER BY lo.sort_order), '[]'::jsonb)
     INTO v_allowed
     FROM svitlosk2.lead_options lo WHERE lo.is_enabled = true;
     RAISE EXCEPTION 'LEAD_OPTION_INVALID'
@@ -611,8 +611,8 @@ BEGIN
 
   v_name := v_loc.name;
   IF p_patch ? 'name' THEN
-    v_name := pg_catalog.btrim(pg_catalog.coalesce(p_patch ->> 'name', ''));
-    IF pg_catalog.char_length(v_name) NOT BETWEEN 1 AND 30 OR v_name ~ '[\x00-\x1F\x7F]' THEN
+    v_name := pg_catalog.btrim(COALESCE(p_patch ->> 'name', ''));
+    IF char_length(v_name) NOT BETWEEN 1 AND 30 OR v_name ~ '[\x01-\x1F\x7F]' THEN
       RAISE EXCEPTION 'VALIDATION_ERROR'
         USING ERRCODE = 'P0001',
               DETAIL = '{"field":"name","reason":"length_or_control_chars"}'::text;
@@ -641,7 +641,7 @@ BEGIN
     IF v_lead IS NULL OR NOT EXISTS (
       SELECT 1 FROM svitlosk2.lead_options lo WHERE lo.minutes = v_lead AND lo.is_enabled = true
     ) THEN
-      SELECT pg_catalog.coalesce(pg_catalog.jsonb_agg(lo.minutes ORDER BY lo.sort_order), '[]'::jsonb)
+      SELECT COALESCE(pg_catalog.jsonb_agg(lo.minutes ORDER BY lo.sort_order), '[]'::jsonb)
       INTO v_allowed
       FROM svitlosk2.lead_options lo WHERE lo.is_enabled = true;
       RAISE EXCEPTION 'LEAD_OPTION_INVALID'
@@ -735,7 +735,7 @@ DECLARE
   v_uid uuid := svitlosk2._require_active_user();
   v_sub svitlosk2.push_subscriptions%ROWTYPE;
 BEGIN
-  IF p_endpoint IS NULL OR pg_catalog.char_length(pg_catalog.btrim(p_endpoint)) < 10 THEN
+  IF p_endpoint IS NULL OR char_length(pg_catalog.btrim(p_endpoint)) < 10 THEN
     RETURN 'unknown';
   END IF;
 
@@ -775,13 +775,13 @@ BEGIN
 
   PERFORM svitlosk2._check_rate_limit(v_uid, 'subscription_register', 'RATE_LIMITED');
 
-  v_endpoint := pg_catalog.btrim(pg_catalog.coalesce(p_subscription ->> 'endpoint', ''));
-  v_p256dh := pg_catalog.btrim(pg_catalog.coalesce(p_subscription -> 'keys' ->> 'p256dh', p_subscription ->> 'p256dh', ''));
-  v_auth := pg_catalog.btrim(pg_catalog.coalesce(p_subscription -> 'keys' ->> 'auth', p_subscription ->> 'auth', ''));
-  v_origin := pg_catalog.btrim(pg_catalog.coalesce(p_subscription ->> 'origin', ''));
-  v_user_agent := pg_catalog.left(pg_catalog.coalesce(p_subscription ->> 'userAgent', ''), 512);
+  v_endpoint := pg_catalog.btrim(COALESCE(p_subscription ->> 'endpoint', ''));
+  v_p256dh := pg_catalog.btrim(COALESCE(p_subscription -> 'keys' ->> 'p256dh', p_subscription ->> 'p256dh', ''));
+  v_auth := pg_catalog.btrim(COALESCE(p_subscription -> 'keys' ->> 'auth', p_subscription ->> 'auth', ''));
+  v_origin := pg_catalog.btrim(COALESCE(p_subscription ->> 'origin', ''));
+  v_user_agent := pg_catalog.left(COALESCE(p_subscription ->> 'userAgent', ''), 512);
 
-  IF v_endpoint !~ '^https://' OR pg_catalog.char_length(v_endpoint) NOT BETWEEN 10 AND 2048 THEN
+  IF v_endpoint !~ '^https://' OR char_length(v_endpoint) NOT BETWEEN 10 AND 2048 THEN
     RAISE EXCEPTION 'VALIDATION_ERROR' USING ERRCODE = 'P0001', DETAIL = '{"field":"endpoint","reason":"invalid_url"}'::text;
   END IF;
 
@@ -829,7 +829,7 @@ BEGIN
   SET user_id = NULL,
       detached_at = pg_catalog.now(),
       revoked_reason = 'detached'
-  WHERE s.endpoint = pg_catalog.btrim(pg_catalog.coalesce(p_endpoint, ''))
+  WHERE s.endpoint = pg_catalog.btrim(COALESCE(p_endpoint, ''))
     AND s.user_id = v_uid;
 
   RETURN pg_catalog.jsonb_build_object('detached', true);
@@ -873,7 +873,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := svitlosk2._require_active_user();
-  v_text text := pg_catalog.btrim(pg_catalog.coalesce(p_text, ''));
+  v_text text := pg_catalog.btrim(COALESCE(p_text, ''));
   v_id uuid;
   v_created_at timestamptz;
 BEGIN
@@ -881,7 +881,7 @@ BEGIN
     RAISE EXCEPTION 'VALIDATION_ERROR' USING ERRCODE = 'P0001', DETAIL = '{"field":"category","reason":"invalid"}'::text;
   END IF;
 
-  IF pg_catalog.char_length(v_text) NOT BETWEEN 1 AND 2000 THEN
+  IF char_length(v_text) NOT BETWEEN 1 AND 2000 THEN
     RAISE EXCEPTION 'VALIDATION_ERROR' USING ERRCODE = 'P0001', DETAIL = '{"field":"text","reason":"length"}'::text;
   END IF;
 

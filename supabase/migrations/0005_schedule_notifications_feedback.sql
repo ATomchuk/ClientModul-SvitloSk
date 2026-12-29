@@ -180,7 +180,7 @@ CREATE TABLE IF NOT EXISTS svitlosk2.feedback (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES svitlosk2.profiles(user_id) ON DELETE CASCADE,
   category svitlosk2.feedback_category NOT NULL,
-  text text NOT NULL CHECK (pg_catalog.char_length(pg_catalog.btrim(text)) BETWEEN 1 AND 2000),
+  text text NOT NULL CHECK (char_length(pg_catalog.btrim(text)) BETWEEN 1 AND 2000),
   status svitlosk2.feedback_status NOT NULL DEFAULT 'new',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),

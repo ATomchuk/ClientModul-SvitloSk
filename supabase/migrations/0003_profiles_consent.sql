@@ -41,7 +41,7 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT pg_catalog.coalesce(
+  SELECT COALESCE(
     EXISTS (
       SELECT 1
       FROM svitlosk2.profiles p
@@ -61,8 +61,8 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
   SELECT GREATEST(
-    pg_catalog.coalesce(u.last_sign_in_at, '-infinity'::timestamptz),
-    pg_catalog.coalesce(p.stay_confirmed_at, '-infinity'::timestamptz)
+    COALESCE(u.last_sign_in_at, '-infinity'::timestamptz),
+    COALESCE(p.stay_confirmed_at, '-infinity'::timestamptz)
   )
   FROM auth.users u
   LEFT JOIN svitlosk2.profiles p ON p.user_id = u.id
