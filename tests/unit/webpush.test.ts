@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   base64UrlDecode,
@@ -158,5 +160,16 @@ describe('createVapidJwt / buildVapidHeaders (RFC 8292 ES256)', () => {
       privB64,
     );
     expect(headers.authorization).toMatch(new RegExp(`^vapid t=[^,]+, k=${pubB64}$`));
+  });
+});
+
+describe('Edge Function webpush-crypto copy sync', () => {
+  it('keeps supabase/functions/_shared/webpush-crypto.ts identical to src/push/webpush-crypto.ts', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/push/webpush-crypto.ts'), 'utf8');
+    const edgeCopy = readFileSync(
+      resolve(process.cwd(), 'supabase/functions/_shared/webpush-crypto.ts'),
+      'utf8',
+    );
+    expect(edgeCopy).toBe(src);
   });
 });

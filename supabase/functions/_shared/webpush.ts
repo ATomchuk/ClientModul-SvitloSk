@@ -3,7 +3,7 @@ import {
   buildVapidHeaders,
   encryptWebPushPayload,
   isAllowedPushEndpoint,
-} from '../../../src/push/webpush-crypto.ts';
+} from './webpush-crypto.ts';
 
 export interface PushTarget {
   id: string;

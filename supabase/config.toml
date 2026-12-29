@@ -17,3 +17,38 @@ site_url = "http://localhost:5173"
 additional_redirect_urls = ["http://localhost:5173/**"]
 jwt_expiry = 3600
 enable_signup = true
+
+# Every Edge Function enforces its own auth in code:
+# - user/admin functions: verifyUserFromRequest / requireAdminFromRequest (JWT + profile checks)
+# - service functions: verifyServiceSecret (timing-safe shared secret from header)
+# Gateway verify_jwt is disabled so CORS preflight OPTIONS and secret-authenticated calls work reliably.
+
+[functions.decline-consent]
+verify_jwt = false
+
+[functions.delete-account]
+verify_jwt = false
+
+[functions.test-push]
+verify_jwt = false
+
+[functions.ingest-schedule]
+verify_jwt = false
+
+[functions.dispatch-due]
+verify_jwt = false
+
+[functions.account-cleanup]
+verify_jwt = false
+
+[functions.admin-block]
+verify_jwt = false
+
+[functions.admin-unblock]
+verify_jwt = false
+
+[functions.admin-delete]
+verify_jwt = false
+
+[functions.admin-set-paused]
+verify_jwt = false
