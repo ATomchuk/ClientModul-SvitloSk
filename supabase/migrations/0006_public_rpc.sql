@@ -231,9 +231,12 @@ BEGIN
   END IF;
 
   IF NOT FOUND THEN
-    PERFORM svitlosk2._check_rate_limit(v_uid, 'consent', 'RATE_LIMITED');
+    -- Insert profile before _check_rate_limit because rate_limit_events.user_id references profiles(user_id).
+    -- Still atomic: if rate limit raises, the entire transaction rolls back.
     INSERT INTO svitlosk2.profiles (user_id, consent_version, consent_at)
     VALUES (v_uid, v_current_version, pg_catalog.now());
+
+    PERFORM svitlosk2._check_rate_limit(v_uid, 'consent', 'RATE_LIMITED');
 
     INSERT INTO svitlosk2.consent_log (user_id, version, source)
     VALUES (v_uid, v_current_version, 'app');

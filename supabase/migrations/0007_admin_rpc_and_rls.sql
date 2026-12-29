@@ -300,13 +300,13 @@ GRANT ALL ON ALL TABLES IN SCHEMA svitlosk2 TO service_role;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA svitlosk2 TO service_role;
 GRANT ALL ON ALL FUNCTIONS IN SCHEMA svitlosk2 TO service_role;
 
--- Public read-only RPCs
+-- Public read-only RPCs (get_access_snapshot handles unauthenticated guests safely)
 GRANT EXECUTE ON FUNCTION svitlosk2.get_public_config() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION svitlosk2.list_subqueues() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION svitlosk2.get_lead_options() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION svitlosk2.get_access_snapshot() TO anon, authenticated;
 
 -- Authenticated user RPCs
-GRANT EXECUTE ON FUNCTION svitlosk2.get_access_snapshot() TO authenticated;
 GRANT EXECUTE ON FUNCTION svitlosk2.accept_consent(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION svitlosk2.get_profile() TO authenticated;
 GRANT EXECUTE ON FUNCTION svitlosk2.update_profile(jsonb) TO authenticated;
