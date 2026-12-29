@@ -27,7 +27,7 @@
 | Рушій | `notification_queue`, `delivery_log`, `tomorrow_follow_state` | черга — `user_id`; доставки — `subscription_id` |
 | Зворотний зв’язок і журнали | `feedback`, `audit_log`, `daily_stats`, `page_hits_daily`, `rate_limit_events` | `feedback`, `rate_limit_events`; аудит — UUID цілі |
 
-Усі таблиці — у схемі `svitlosk2` (всього 17 таблиць). Перелік enum-типів: `user_role`, `profile_status`, `notification_kind`, `notification_status`, `skip_reason`, `feedback_category`, `feedback_status`, `dataset_status`.
+Усі таблиці — у схемі `svitlosk2` (всього 18 таблиць). Перелік enum-типів: `user_role`, `profile_status`, `notification_kind`, `notification_status`, `skip_reason`, `feedback_category`, `feedback_status`, `dataset_status`.
 
 ### 2.1. `app_settings`
 

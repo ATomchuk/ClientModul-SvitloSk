@@ -1,0 +1,76 @@
+// Edge Function: delete-account
+// Instant irreversible self-deletion for authenticated user (JWT).
+// Protects the last active admin; cascades all user tables via auth.users FK.
+import { getAdminClient, verifyUserFromRequest } from '../_shared/auth.ts';
+import { getCorsHeaders, jsonError, jsonOk } from '../_shared/cors.ts';
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: getCorsHeaders(req) });
+  }
+  if (req.method !== 'POST') {
+    return jsonError(req, 405, 'INVALID_STATE');
+  }
+
+  const requestId = crypto.randomUUID();
+  const { user, errorCode } = await verifyUserFromRequest(req);
+  if (!user || errorCode) {
+    return jsonError(req, 401, errorCode ?? 'NOT_AUTHENTICATED', undefined, requestId);
+  }
+
+  try {
+    const admin = getAdminClient();
+
+    // Check if this user is the last active admin before deleting.
+    const { data: profile, error: profileErr } = await admin
+      .from('profiles')
+      .select('role, status')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (profileErr) {
+      return jsonError(req, 500, 'INTERNAL', undefined, requestId);
+    }
+
+    if (profile?.role === 'admin' && profile?.status === 'active') {
+      const { count, error: countErr } = await admin
+        .from('profiles')
+        .select('user_id', { count: 'exact', head: true })
+        .eq('role', 'admin')
+        .eq('status', 'active')
+        .neq('user_id', user.id);
+
+      if (countErr) {
+        return jsonError(req, 500, 'INTERNAL', undefined, requestId);
+      }
+
+      if ((count ?? 0) === 0) {
+        return jsonError(
+          req,
+          409,
+          'INVALID_STATE',
+          { reason: 'LAST_ADMIN_PROTECTED' },
+          requestId,
+        );
+      }
+    }
+
+    const { error: deleteErr } = await admin.auth.admin.deleteUser(user.id);
+    if (deleteErr) {
+      return jsonError(req, 500, 'INTERNAL', undefined, requestId);
+    }
+
+    // Anonymized audit record (UUID only, no email/name/secrets).
+    await admin.from('audit_log').insert({
+      actor_id: user.id,
+      actor_role: 'user',
+      action: 'account.self_delete',
+      target_user_id: user.id,
+      meta: {},
+    });
+
+    return jsonOk(req, { deleted: true });
+  } catch {
+    return jsonError(req, 500, 'INTERNAL', undefined, requestId);
+  }
+});
