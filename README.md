@@ -129,7 +129,8 @@ npm run playground
 │   │   ├── feature_request.yml
 │   │   └── docs_decision.yml
 │   └── workflows/
-│       └── ci.yml                 # typecheck, lint, format:check, test, build, npm audit
+│       ├── ci.yml                 # typecheck, lint, format:check, test, build, npm audit
+│       └── keepalive.yml          # щоденний пінг get_public_config проти автопаузи Free
 ├── docs/                          # документація (01–11, glossary, open-questions, decisions/)
 ├── playground/                    # локальний інтерактивний стенд для SDK
 │   ├── index.html
