@@ -125,13 +125,7 @@ export interface Subqueue {
 }
 
 export type PushStatus =
-  | 'unsupported'
-  | 'needs_ios_install'
-  | 'default'
-  | 'disabled'
-  | 'denied'
-  | 'subscribed'
-  | 'lost';
+  'unsupported' | 'needs_ios_install' | 'default' | 'disabled' | 'denied' | 'subscribed' | 'lost';
 
 export type FeedbackCategory = 'bug' | 'idea' | 'other';
 

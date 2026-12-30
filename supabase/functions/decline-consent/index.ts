@@ -13,9 +13,9 @@ Deno.serve(async (req: Request) => {
   }
 
   const requestId = crypto.randomUUID();
-  const { user, errorCode } = await verifyUserFromRequest(req);
+  const { user, status: authStatus, errorCode } = await verifyUserFromRequest(req);
   if (!user || errorCode) {
-    return jsonError(req, 401, errorCode ?? 'NOT_AUTHENTICATED', undefined, requestId);
+    return jsonError(req, authStatus, errorCode ?? 'NOT_AUTHENTICATED', undefined, requestId);
   }
 
   try {

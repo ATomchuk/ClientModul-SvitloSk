@@ -49,6 +49,13 @@ Deno.serve(async (req: Request) => {
     return jsonError(req, 400, 'VALIDATION_ERROR', { field: 'content-type' }, requestId);
   }
 
+  const contentLengthHeader = req.headers.get('content-length');
+  if (contentLengthHeader !== null && /^\d+$/.test(contentLengthHeader.trim())) {
+    if (Number(contentLengthHeader.trim()) > MAX_BODY_BYTES) {
+      return jsonError(req, 413, 'VALIDATION_ERROR', { reason: 'payload_too_large' }, requestId);
+    }
+  }
+
   const rawText = await req.text();
   if (new TextEncoder().encode(rawText).length > MAX_BODY_BYTES) {
     return jsonError(req, 413, 'VALIDATION_ERROR', { reason: 'payload_too_large' }, requestId);
@@ -203,15 +210,16 @@ Deno.serve(async (req: Request) => {
 
     const changed = Boolean((ingestRes as { changed?: boolean } | null)?.changed);
     if (changed) {
-      // Rebuild derived outage_blocks for today + tomorrow (Option 5-B smooth midnight stitching).
+      // Rebuild derived outage_blocks for yesterday (cross-midnight stitching) + today + tomorrow.
+      const yesterdayKyiv = addCalendarDays(todayKyiv, -1);
       const { data: curSnaps, error: snapErr } = await admin
         .from('schedule_datasets')
         .select('date, status, normalized')
         .eq('is_current', true)
-        .in('date', [todayKyiv, tomorrowKyiv]);
+        .in('date', [yesterdayKyiv, todayKyiv, tomorrowKyiv]);
 
       if (snapErr) {
-        return jsonError(req, 500, 'INTERNAL', undefined, requestId);
+        return jsonError(req, 500, 'INTERNAL', { step: 'load_snapshots' }, requestId);
       }
 
       const byDate = new Map<string, NormalizedSchedule>();
@@ -223,17 +231,24 @@ Deno.serve(async (req: Request) => {
       const blocks = buildOutageBlockRows(
         byDate.get(todayKyiv) ?? null,
         byDate.get(tomorrowKyiv) ?? null,
+        byDate.get(yesterdayKyiv) ?? null,
       );
 
-      await admin.rpc('replace_outage_blocks', {
+      const { error: blocksErr } = await admin.rpc('replace_outage_blocks', {
         p_dates: [todayKyiv, tomorrowKyiv],
         p_blocks: blocks,
       });
+      if (blocksErr) {
+        return jsonError(req, 500, 'INTERNAL', { step: 'replace_outage_blocks' }, requestId);
+      }
 
-      await admin.rpc('reconcile_notifications', {
+      const { error: recErr } = await admin.rpc('reconcile_notifications', {
         p_now: new Date().toISOString(),
         p_reason: 'ingest',
       });
+      if (recErr) {
+        return jsonError(req, 500, 'INTERNAL', { step: 'reconcile_notifications' }, requestId);
+      }
     }
 
     return new Response(

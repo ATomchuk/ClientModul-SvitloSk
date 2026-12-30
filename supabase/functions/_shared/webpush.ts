@@ -27,6 +27,7 @@ export interface PushDeliveryResult {
   httpStatus: number | null;
   errorCode: PushDeliveryErrorCode | null;
   latencyMs: number;
+  retryAfterSeconds?: number;
 }
 
 export interface SendPushOptions {
@@ -113,7 +114,7 @@ export async function sendWebPush(
     const headers: Record<string, string> = {
       'Content-Type': 'application/octet-stream',
       'Content-Encoding': 'aes128gcm',
-      TTL: String(Math.max(60, Math.floor(options.ttlSeconds))),
+      TTL: String(Math.max(0, Math.floor(options.ttlSeconds))),
       Urgency: options.urgency,
       Authorization: authHeaders.authorization,
     };
@@ -145,7 +146,21 @@ export async function sendWebPush(
       return { subscriptionId: target.id, ok: false, httpStatus: res.status, errorCode: 'too_large', latencyMs };
     }
     if (res.status === 429 || res.status >= 500) {
-      return { subscriptionId: target.id, ok: false, httpStatus: res.status, errorCode: 'retryable', latencyMs };
+      let retryAfterSeconds: number | undefined;
+      if (res.status === 429) {
+        const ra = res.headers.get('retry-after')?.trim();
+        if (ra && /^\d+$/.test(ra)) {
+          retryAfterSeconds = Math.max(1, Math.min(3600, Number(ra)));
+        }
+      }
+      return {
+        subscriptionId: target.id,
+        ok: false,
+        httpStatus: res.status,
+        errorCode: 'retryable',
+        latencyMs,
+        ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+      };
     }
     return { subscriptionId: target.id, ok: false, httpStatus: res.status, errorCode: 'other', latencyMs };
   } catch (err) {

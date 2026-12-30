@@ -46,7 +46,10 @@ function createFakePushEnv(overrides: Partial<PushEnvironment> = {}): PushEnviro
     getSubscription: vi.fn(async () => null),
     subscribe: vi.fn(async () => ({
       endpoint: 'https://fcm.googleapis.com/fcm/send/1',
-      toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/1', keys: { p256dh: 'p', auth: 'a' } }),
+      toJSON: () => ({
+        endpoint: 'https://fcm.googleapis.com/fcm/send/1',
+        keys: { p256dh: 'p', auth: 'a' },
+      }),
       unsubscribe: async () => true,
     })),
     getOrigin: () => 'https://svitlosk.pages.dev',
@@ -83,7 +86,12 @@ describe('SDK lifecycle & v0.2 contract', () => {
         ok({
           schemaVersion: 99,
           consentVersion: '2026-12-29',
-          limits: { maxLocations: 2, leadOptions: [10, 15, 20], locationNameMax: 30, feedbackTextMax: 2000 },
+          limits: {
+            maxLocations: 2,
+            leadOptions: [10, 15, 20],
+            locationNameMax: 30,
+            feedbackTextMax: 2000,
+          },
           serverTime: '2026-12-29T12:00:00.000Z',
         }),
       ) as Transport['callRpc'],
@@ -99,7 +107,12 @@ describe('SDK lifecycle & v0.2 contract', () => {
           return ok({
             schemaVersion: 1,
             consentVersion: '2026-12-29',
-            limits: { maxLocations: 2, leadOptions: [10, 15, 20], locationNameMax: 30, feedbackTextMax: 2000 },
+            limits: {
+              maxLocations: 2,
+              leadOptions: [10, 15, 20],
+              locationNameMax: 30,
+              feedbackTextMax: 2000,
+            },
             serverTime: '2026-12-29T12:00:00.000Z',
           });
         }
@@ -129,7 +142,12 @@ describe('SDK lifecycle & v0.2 contract', () => {
           return ok({
             schemaVersion: 1,
             consentVersion: '2026-12-29',
-            limits: { maxLocations: 2, leadOptions: [10, 15, 20], locationNameMax: 30, feedbackTextMax: 2000 },
+            limits: {
+              maxLocations: 2,
+              leadOptions: [10, 15, 20],
+              locationNameMax: 30,
+              feedbackTextMax: 2000,
+            },
             serverTime: '2026-12-29T12:00:00.000Z',
           });
         }
@@ -176,7 +194,12 @@ describe('SDK lifecycle & v0.2 contract', () => {
           return ok({
             schemaVersion: 1,
             consentVersion: '2026-12-29',
-            limits: { maxLocations: 2, leadOptions: [10, 15, 20], locationNameMax: 30, feedbackTextMax: 2000 },
+            limits: {
+              maxLocations: 2,
+              leadOptions: [10, 15, 20],
+              locationNameMax: 30,
+              feedbackTextMax: 2000,
+            },
             serverTime: '2026-12-29T12:00:00.000Z',
           });
         }
@@ -216,7 +239,12 @@ describe('SDK lifecycle & v0.2 contract', () => {
         return ok({
           schemaVersion: 1,
           consentVersion: '2026-12-29',
-          limits: { maxLocations: 2, leadOptions: [10, 15, 20], locationNameMax: 30, feedbackTextMax: 2000 },
+          limits: {
+            maxLocations: 2,
+            leadOptions: [10, 15, 20],
+            locationNameMax: 30,
+            feedbackTextMax: 2000,
+          },
           serverTime: '2026-12-29T12:00:00.000Z',
         });
       }
@@ -231,5 +259,85 @@ describe('SDK lifecycle & v0.2 contract', () => {
     const status = await initRes.data.syncPush();
     expect(status).toEqual(ok('disabled'));
     expect(callRpc).toHaveBeenCalledTimes(1); // only get_public_config
+  });
+
+  it('isolates throwing listeners and calls transport.dispose() on dispose()', async () => {
+    const disposeSpy = vi.fn();
+    const activeSnapshot: AccessSnapshot = {
+      state: 'active',
+      currentConsentVersion: '2026-12-29',
+      acceptedConsentVersion: '2026-12-29',
+      isConsentUpdate: false,
+      inactivityWarningActive: false,
+      inactivityDeletionAt: null,
+    };
+    const t = createFakeTransport({
+      callRpc: vi.fn(async (fn: string) => {
+        if (fn === 'get_public_config') {
+          return ok({
+            schemaVersion: 1,
+            consentVersion: '2026-12-29',
+            limits: {
+              maxLocations: 2,
+              leadOptions: [10, 15, 20],
+              locationNameMax: 30,
+              feedbackTextMax: 2000,
+            },
+            serverTime: '2026-12-29T12:00:00.000Z',
+          });
+        }
+        return ok(activeSnapshot);
+      }) as Transport['callRpc'],
+      dispose: disposeSpy,
+    });
+
+    const initRes = await init(config, { transport: t, pushEnv: createFakePushEnv() });
+    expect(initRes.ok).toBe(true);
+    if (!initRes.ok) return;
+
+    const healthy = vi.fn();
+    initRes.data.onAccessStateChange(() => {
+      throw new Error('listener boom');
+    });
+    initRes.data.onAccessStateChange(healthy);
+
+    const access = await initRes.data.getAccessState();
+    expect(access).toEqual(ok(activeSnapshot));
+    expect(healthy).toHaveBeenCalledWith(activeSnapshot);
+
+    initRes.data.dispose();
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns VALIDATION_ERROR for invalid supabaseUrl or appOrigin and accepts { accepted: true } on sendTestPush', async () => {
+    const badUrlRes = await init({ ...config, supabaseUrl: 'not-a-url' });
+    expect(badUrlRes).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+
+    const pushEnv = createFakePushEnv({
+      getPermission: () => 'granted',
+      getSubscription: vi.fn(async () => ({
+        endpoint: 'https://fcm.googleapis.com/fcm/send/1',
+        toJSON: () => ({
+          endpoint: 'https://fcm.googleapis.com/fcm/send/1',
+          keys: { p256dh: 'p', auth: 'a' },
+        }),
+        unsubscribe: async () => true,
+      })),
+    });
+    const t = createFakeTransport({
+      callEdge: vi.fn(async (fn: string) => {
+        if (fn === 'test-push') return ok({ accepted: true, cooldownSeconds: 300 });
+        return ok(null);
+      }) as Transport['callEdge'],
+    });
+    const initRes = await init({ ...config, appOrigin: 'bad-origin' }, { transport: t, pushEnv });
+    expect(initRes.ok).toBe(true);
+    if (!initRes.ok) return;
+
+    const signInRes = await initRes.data.signInWithGoogle();
+    expect(signInRes).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+
+    const testRes = await initRes.data.sendTestPush();
+    expect(testRes).toEqual(ok({ accepted: true, cooldownSeconds: 300 }));
   });
 });

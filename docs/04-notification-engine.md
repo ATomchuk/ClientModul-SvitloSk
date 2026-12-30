@@ -289,7 +289,7 @@ reconcile_tomorrow(p_now):
                and snapshot.hash not in seen:
               if st.changes_sent >= 5: skip/limit
               elif st.last_revision_at + 3 min >= 24:00: skip/window_closed
-              else: upsert changed (dedupe tmr:{U}:{target_date}:{hash});
+              else: upsert changed (dedupe tmr_chg:{U}:{target_date}:{hash});
                     planned = max(now, st.last_revision_at + 3 min)
           else:
               cancel open changed (schedule_changed)
@@ -332,7 +332,7 @@ reconcile_tomorrow(p_now):
 |---|---|---|---|
 | `Urgency` | `high` | `high` | [Q-06](open-questions.md#q-06) (пропозиція: `normal`) |
 | `TTL` | `min(180 с, event_at − now)`, не менше 0 | до кінця вікна (24:00) | 24 години |
-| `Topic` | стабільний ключ локації+типу (хеш ≤ 32 симв.) | `tomorrow:{target_date}` | `inactive:{cycle_anchor}` |
+| `Topic` | `{off\|on}_{locationId_20}` (≤ 24 симв.) | `tmr_{YYYYMMDD}` | `inact_{userId_16}` |
 | Допуск | 3 хв | вікно 18:00–24:00, пауза 3 хв | [Q-06](open-questions.md#q-06) (пропозиція: один push, плановий час 10:00 за Києвом, без тихих годин локацій) |
 
 - Короткий TTL гарантує, що попередження не прийде після події. `Urgency: high` зменшує затримку на Android у режимі економії енергії.
@@ -354,7 +354,7 @@ reconcile_tomorrow(p_now):
 - **PUSH-15.** Після 5 послідовних невдач (не рахуючи успішних) підписка позначається сумнівною й не береться в роботу, доки застосунок не зареєструє її знову (`failed_count` скидається). Це захищає від нескінченних спроб.
 - **PUSH-16.** Повтори — на рівні логічного запису, поки **жодна** підписка не прийняла повідомлення. Щойно хоча б одна підписка прийняла (`2xx`), запис стає `sent`; помилки на інших підписках фіксуються в `delivery_log` і не спричиняють повторної розсилки на вже успішні пристрої. Якщо жодна не прийняла після 3 спроб або якщо допуск вичерпано — `failed` (або `skipped/late`, якщо час вичерпався). Компроміс і його обґрунтування — [ADR-0006](decisions/0006-delivery-semantics.md).
 - **PUSH-17.** Статус `sent` означає «push-сервіс прийняв щонайменше одне повідомлення», а не «користувач побачив». Фактична доставка на пристрій залежить від ОС і браузера; це відображається в метриках як «прийнято push-сервісом».
-- **PUSH-18.** `delivery_log` зберігає: `queue_id`, `subscription_id` (nullable ON DELETE SET NULL), `attempt_no`, `http_status`, `error_code`, `sent_at`, `latency_ms` (від `planned_send_at` до прийняття сервісом), `created_at`. Тіло push і заголовок авторизації не логуються. Строк зберігання — 3 доби.
+- **PUSH-18.** `delivery_log` зберігає: `queue_id`, `subscription_id` (nullable ON DELETE SET NULL), `attempt_no`, `http_status`, `error_code`, `sent_at`, `latency_ms` (тривалість HTTP-спроби до push-сервісу), `created_at`. Тіло push і заголовок авторизації не логуються. Строк зберігання — 14 діб (рішення `1A`).
 
 ### 7.5. Семантика доставки
 
@@ -374,12 +374,12 @@ reconcile_tomorrow(p_now):
 | Завдання | Розклад | Що робить | Зберігання |
 |---|---|---|---|
 | `dispatch_tick` | кожні 30 с | перевірка паузи й готових записів; виклик `dispatch-due` | — |
-| `reconcile_notifications` | подієво + запобіжно (кожні 60 с або 5 хв — [Q-12](open-questions.md#q-12)) | звірка бажаної черги | — |
+| `reconcile_notifications` | після `changed` ingest + щохвилини (`* * * * *`, міграція `0013`) | звірка бажаної черги | — |
 | `sweep_inactive` | щодня (наприклад, 00:15 за Києвом) | позначає цикл попередження за 14 днів і створює `pending` `inactivity_warning` на 10:00; позначає акаунти, що дійшли до 12 міс, як due | — |
 | `account-cleanup` (Edge, секрет) | щодня (наприклад, 00:30 за Києвом) | видаляє Auth-акаунти, у яких `last_activity + 12 міс ≤ now`; за [Q-08](open-questions.md#q-08) — порожні Auth-акаунти без профілю старші за 24 год; адмінів не зачіпає | — |
 | `purge_old` | щодня | очищення за строками [06](06-data-model.md#7-строки-зберігання-й-очищення); `cron.job_run_details` | — |
 | `rollup_stats` | щодня | агрегати в `daily_stats` | — |
-| `health_check` | щогодини | розмір БД (70 % / 90 %), давність останнього прийому графіка, останній тик, помилки VAPID | — |
+| `health_check` *(план після v1)* | щогодини (у v1 замінено зовнішнім uptime-пінгом на `get_public_config`) | розмір БД (70 % / 90 %), давність останнього прийому графіка, останній тик | — |
 
 - **OPS-01.** Кожне завдання ідемпотентне й безпечне до повторного запуску; помилка одного завдання не блокує інші. `pg_cron` не виконує важких запитів безпосередньо в cron-команді — тільки викликає функції/Edge.
 - **OPS-02.** Запуск службових завдань і результати (успіх/помилка, тривалість) мають бути видимі в «Стані системи» щонайменше останнім часом успіху й останньою помилкою.
@@ -401,7 +401,7 @@ reconcile_tomorrow(p_now):
 | Останні помилки VAPID | останні `401/403` у `delivery_log` |
 | Останній тик | `max(cron.job_run_details.start_time)` для `dispatch_tick` |
 
-Порогові значення для кольорів (крім розміру БД) мають бути параметрами конфігурації; початкові — у [10](10-operations.md#8-спостережуваність-й-алерти).
+> **Стан реалізації (30.12.2026):** `admin_get_system_status()` повертає `sendingPaused`, `pausedAt`, `pausedReason`, `usersTotal`, `activeSubscriptions`, `revokedLast24h`, `openFeedback`, `dbSizeBytes`, `lastIngestAt`, `queueCounts`. Метрики `p50/p95`, добовий delivery rate, останній тик `cron.job_run_details` та останні помилки VAPID — розширення після пілоту.
 
 ## 11. Сценарії для перевірки
 

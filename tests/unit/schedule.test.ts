@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildContinuousOutageBlocks,
+  buildOutageBlockRows,
   canonicalizeSchedulePayload,
   intervalsToGrid48,
   kyivWallClockToUtc,
@@ -61,7 +64,7 @@ describe('normalizeIntervals & Parser-SvitloSk-2 format', () => {
     const bad = makeSlice('2026-12-29', 'initial', 1, {
       '1.1': [{ from: '10:00', to: '12:00' }],
     });
-    bad.subqueues['1.1']!.grid_48 = '1'.repeat(48);
+    bad.subqueues!['1.1']!.grid_48 = '1'.repeat(48);
     expect(() => normalizeParserSlice(bad)).toThrow(/GRID_48_MISMATCH/);
   });
 
@@ -145,9 +148,7 @@ describe('buildContinuousOutageBlocks — Option 5-B smooth midnight transition'
     const today = normalizeParserSlice(
       makeSlice('2026-12-29', 'initial', 1, { '4.1': [{ from: '22:00', to: '24:00' }] }),
     );
-    const tomorrow = normalizeParserSlice(
-      makeSlice('2026-12-30', 'waiting', 0, { '4.1': [] }),
-    );
+    const tomorrow = normalizeParserSlice(makeSlice('2026-12-30', 'waiting', 0, { '4.1': [] }));
 
     const { blocks, events } = buildContinuousOutageBlocks(today, tomorrow);
     expect(blocks).toHaveLength(1);
@@ -165,11 +166,11 @@ describe('kyivWallClockToUtc & DST (Q-04)', () => {
     expect(kyivWallClockToUtc('2027-07-01', '12:00')).toBe('2027-07-01T09:00:00.000Z');
   });
 
-  it('handles spring DST forward jump (2027-03-28 03:00 nonexistent -> shifted +1h)', () => {
+  it('handles spring DST forward jump (2027-03-28 03:00 nonexistent -> monotonic clamp to 01:00Z)', () => {
     // At 2027-03-28 01:00 UTC, Kyiv jumps 03:00 EET -> 04:00 EEST.
     expect(kyivWallClockToUtc('2027-03-28', '02:30')).toBe('2027-03-28T00:30:00.000Z');
     expect(kyivWallClockToUtc('2027-03-28', '03:00')).toBe('2027-03-28T01:00:00.000Z'); // 04:00 EEST
-    expect(kyivWallClockToUtc('2027-03-28', '03:30')).toBe('2027-03-28T01:30:00.000Z'); // 04:30 EEST
+    expect(kyivWallClockToUtc('2027-03-28', '03:30')).toBe('2027-03-28T01:00:00.000Z'); // clamped monotonically
     expect(kyivWallClockToUtc('2027-03-28', '04:00')).toBe('2027-03-28T01:00:00.000Z');
   });
 
@@ -178,5 +179,126 @@ describe('kyivWallClockToUtc & DST (Q-04)', () => {
     // First 03:30 is 00:30 UTC (EEST, +03:00); second 03:30 is 01:30 UTC (EET, +02:00).
     expect(kyivWallClockToUtc('2027-10-31', '03:30')).toBe('2027-10-31T00:30:00.000Z');
     expect(kyivWallClockToUtc('2027-10-31', '04:00')).toBe('2027-10-31T02:00:00.000Z');
+  });
+
+  it('is monotonically non-decreasing across all 48 half-hour slots on DST days', () => {
+    const slots: string[] = [];
+    for (let i = 0; i <= 48; i++) {
+      if (i === 48) slots.push('24:00');
+      else {
+        const h = String(Math.floor(i / 2)).padStart(2, '0');
+        const m = i % 2 === 0 ? '00' : '30';
+        slots.push(`${h}:${m}`);
+      }
+    }
+
+    for (const date of ['2027-03-28', '2027-10-31']) {
+      for (let i = 0; i < slots.length - 1; i++) {
+        const a = Date.parse(kyivWallClockToUtc(date, slots[i]!));
+        const b = Date.parse(kyivWallClockToUtc(date, slots[i + 1]!));
+        expect(a).toBeLessThanOrEqual(b);
+      }
+    }
+  });
+
+  it('produces only valid starts_at < ends_at blocks across spring DST gap and merges adjacent UTC blocks', () => {
+    const day = normalizeParserSlice(
+      makeSlice('2027-03-28', 'initial', 1, {
+        '1.1': [{ from: '03:00', to: '04:00' }], // wholly nonexistent -> dropped cleanly
+        '1.2': [{ from: '03:30', to: '04:00' }], // wholly nonexistent -> dropped cleanly
+        '2.1': [
+          { from: '02:00', to: '03:00' },
+          { from: '04:00', to: '05:00' },
+        ], // adjacent at 01:00Z -> merged into 00:00Z..02:00Z
+        '2.2': [{ from: '02:00', to: '03:30' }], // clamped end -> 00:00Z..01:00Z
+        '3.1': [{ from: '03:30', to: '04:30' }], // clamped start -> 01:00Z..01:30Z
+      }),
+    );
+
+    const rows = buildOutageBlockRows(day, null);
+    for (const row of rows) {
+      expect(Date.parse(row.starts_at)).toBeLessThan(Date.parse(row.ends_at));
+    }
+    expect(rows.filter((r) => r.subqueue === '1.1' || r.subqueue === '1.2')).toHaveLength(0);
+    expect(rows.filter((r) => r.subqueue === '2.1')).toEqual([
+      {
+        subqueue: '2.1',
+        starts_at: '2027-03-28T00:00:00.000Z',
+        ends_at: '2027-03-28T02:00:00.000Z',
+        merged_across_midnight: false,
+        provisional_end: false,
+      },
+    ]);
+    expect(rows.filter((r) => r.subqueue === '2.2')).toEqual([
+      {
+        subqueue: '2.2',
+        starts_at: '2027-03-28T00:00:00.000Z',
+        ends_at: '2027-03-28T01:00:00.000Z',
+        merged_across_midnight: false,
+        provisional_end: false,
+      },
+    ]);
+    expect(rows.filter((r) => r.subqueue === '3.1')).toEqual([
+      {
+        subqueue: '3.1',
+        starts_at: '2027-03-28T01:00:00.000Z',
+        ends_at: '2027-03-28T01:30:00.000Z',
+        merged_across_midnight: false,
+        provisional_end: false,
+      },
+    ]);
+  });
+});
+
+describe('cross-midnight 3-day rebuild (CODE-03)', () => {
+  it('re-stitches yesterday 22:00-24:00 with updated today 00:00-04:00 cleanly', () => {
+    const yesterday = normalizeParserSlice(
+      makeSlice('2026-12-29', 'initial', 1, { '4.1': [{ from: '22:00', to: '24:00' }] }),
+    );
+    const todayUpdated = normalizeParserSlice(
+      makeSlice('2026-12-30', 'updated', 2, { '4.1': [{ from: '00:00', to: '04:00' }] }),
+    );
+
+    const rows = buildOutageBlockRows(todayUpdated, null, yesterday);
+    expect(rows).toEqual([
+      {
+        subqueue: '4.1',
+        starts_at: '2026-12-29T20:00:00.000Z',
+        ends_at: '2026-12-30T02:00:00.000Z',
+        merged_across_midnight: true,
+        provisional_end: false,
+      },
+    ]);
+  });
+
+  it('does not emit yesterday trailing block when today no longer starts at 00:00', () => {
+    const yesterday = normalizeParserSlice(
+      makeSlice('2026-12-29', 'initial', 1, { '4.1': [{ from: '22:00', to: '24:00' }] }),
+    );
+    const todayUpdated = normalizeParserSlice(
+      makeSlice('2026-12-30', 'updated', 2, { '4.1': [{ from: '02:00', to: '04:00' }] }),
+    );
+
+    const rows = buildOutageBlockRows(todayUpdated, null, yesterday);
+    expect(rows).toEqual([
+      {
+        subqueue: '4.1',
+        starts_at: '2026-12-30T00:00:00.000Z',
+        ends_at: '2026-12-30T02:00:00.000Z',
+        merged_across_midnight: false,
+        provisional_end: false,
+      },
+    ]);
+  });
+});
+
+describe('Edge Function schedule copy sync (CODE-17)', () => {
+  it('keeps supabase/functions/_shared/schedule.ts identical to src/schedule/normalize.ts', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/schedule/normalize.ts'), 'utf8');
+    const edgeCopy = readFileSync(
+      resolve(process.cwd(), 'supabase/functions/_shared/schedule.ts'),
+      'utf8',
+    );
+    expect(edgeCopy).toBe(src);
   });
 });

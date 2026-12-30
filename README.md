@@ -1,12 +1,12 @@
 # SvitloSk — модуль клієнтів
 
-![Documentation](https://img.shields.io/badge/docs-v0.2-blue)
-![Status](https://img.shields.io/badge/status-agreed-brightgreen)
-![Code](https://img.shields.io/badge/code-not%20started-lightgrey)
+![Documentation](https://img.shields.io/badge/docs-v0.3-blue)
+![Status](https://img.shields.io/badge/status-active%20development-brightgreen)
+![SDK](https://img.shields.io/badge/sdk-v0.1.0-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> **Статус:** погоджена редакція документації (v0.2) · 29.12.2026  
-> **Код:** ще не створювався. У репозиторії — документаційна база, шаблони співпраці та службові файли.
+> **Статус:** реалізовано каркас і основний код модуля (SDK `v0.1.0`, SQL-міграції `0001`–`0013`, 10 Edge Functions, 46 unit-тестів, playground, базовий CI) · 30.12.2026.  
+> **Стан запуску:** prod-проєкт Supabase, Google OAuth, `pg_cron`/Vault і публікація npm ще налаштовуються / перед пілотом.
 
 **GitHub:** [ATomchuk/ClientModul-SvitloSk](https://github.com/ATomchuk/ClientModul-SvitloSk)
 
@@ -80,9 +80,26 @@
 7. **Безкоштовний план — проєктне обмеження.** Архітектура, пакетна відправка, частота завдань і спостережуваність проєктуються під ліміти Supabase Free, а не як «потім оптимізуємо».
 8. **Рішення, що змінюють попередні матеріали, мають ADR.** Первинна редакція не переписує історію мовчки: спірні місця й свідомі відхилення зафіксовано в [журналі рішень](docs/decisions/README.md).
 
-## Цільова структура репозиторію
+## Швидкий старт (розробка)
 
-Нижче — **пропозиція** структури на період після ухвалення документації. Створено документацію й службові файли репозиторію; кодові каталоги (`src/`, `supabase/`, `tests/`, `scripts/`) з’являться разом із першим кодом, щоб не тримати порожній каркас.
+Потрібен Node.js `>= 24`.
+
+```bash
+npm install
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
+npm run build
+```
+
+Локальний playground для перевірки SDK (потрібен попередній `npm run build`):
+
+```bash
+npm run playground
+```
+
+## Фактична структура репозиторію
 
 ```text
 .
@@ -93,9 +110,16 @@
 ├── CODE_OF_CONDUCT.md             # правила спілкування
 ├── CHANGELOG.md                   # історія версій/редакцій
 ├── LICENSE                        # MIT
+├── .env.example                   # шаблон публічних і серверних змінних (без секретів)
 ├── .editorconfig
 ├── .gitattributes
 ├── .gitignore
+├── .prettierrc.json
+├── eslint.config.mjs
+├── package.json
+├── tsconfig.json
+├── tsdown.config.ts
+├── vitest.config.ts
 ├── .github/
 │   ├── CODEOWNERS
 │   ├── PULL_REQUEST_TEMPLATE.md
@@ -104,58 +128,44 @@
 │   │   ├── bug_report.yml
 │   │   ├── feature_request.yml
 │   │   └── docs_decision.yml
-│   └── workflows/                 # майбутнє: CI разом із кодом
-├── docs/                          # ця документація
-│   ├── README.md
-│   ├── 01-product-and-scope.md
-│   ├── 02-architecture.md
-│   ├── 03-domain-model.md
-│   ├── 04-notification-engine.md
-│   ├── 05-api-contract.md
-│   ├── 06-data-model.md
-│   ├── 07-security-and-privacy.md
-│   ├── 08-pwa-integration.md
-│   ├── 09-quality-and-release.md
-│   ├── 10-operations.md
-│   ├── 11-delivery-and-risks.md
-│   ├── glossary.md
-│   ├── open-questions.md
-│   └── decisions/                 # ADR + журнал рішень
-├── src/                           # майбутнє: клієнтська бібліотека TypeScript
+│   └── workflows/
+│       └── ci.yml                 # typecheck, lint, format:check, test, build, npm audit
+├── docs/                          # документація (01–11, glossary, open-questions, decisions/)
+├── playground/                    # локальний інтерактивний стенд для SDK
+│   ├── index.html
+│   └── sw.js
+├── scripts/
+│   ├── generate-secrets.mjs
+│   ├── generate-vapid.mjs
+│   └── playground-server.mjs
+├── src/                           # клієнтська бібліотека TypeScript (@svitlosk/client)
 │   ├── index.ts                   # єдина публічна точка входу
-│   ├── public/                    # типи контракту, без реалізації
-│   ├── access/                    # сесія, згода, стан доступу
-│   ├── profile/                   # профіль, стартова підчерга
-│   ├── locations/                 # CRUD локацій, валідація форм
-│   ├── push/                      # дозвіл, підписка, реєстрація, тест
-│   ├── account/                   # видалення, неактивність
-│   ├── feedback/                  # зворотний зв’язок
-│   └── transport/                 # Supabase RPC / Edge виклики
+│   ├── client.ts                  # init(), життєвий цикл і методи SDK
+│   ├── public/                    # типи контракту (types.ts) і нормалізація помилок (errors.ts)
+│   ├── push/                      # browser.ts, webpush-crypto.ts (RFC 8291/8292)
+│   ├── schedule/                  # normalize.ts (канонічна нормалізація й DST, parity з Edge)
+│   ├── transport/                 # supabase.ts (RPC/Edge клієнт із таймаутом/abort)
+│   └── validation/                # index.ts (назви, тихі години, локації, feedback, redirect)
 ├── supabase/
 │   ├── config.toml
-│   ├── migrations/                # нумеровані SQL-міграції
-│   ├── functions/
-│   │   ├── _shared/               # CORS, сесія, перевірка секретів, валідація
-│   │   ├── ingest-schedule/
-│   │   ├── dispatch-due/
-│   │   ├── decline-consent/
-│   │   ├── delete-account/         # миттєве самовидалення користувачем (JWT)
-│   │   ├── test-push/
-│   │   ├── account-cleanup/        # автовидалення 12 міс / порожні Auth-акаунти (секрет)
-│   │   ├── admin-block/
-│   │   ├── admin-unblock/
-│   │   ├── admin-delete/
-│   │   └── admin-set-paused/       # пауза відправки з причиною
-│   ├── seed/                      # локальні довідники й фікстури
-│   └── tests/                     # pgTAP / SQL-перевірки
-├── tests/
-│   ├── unit/                      # SDK, валідація, час, стани
-│   ├── contract/                  # SDK ↔ RPC/Edge контракт
-│   ├── integration/               # локальний Supabase, часова машина
-│   ├── fixtures/                  # графіки, підписки, конфігурації
-│   └── e2e/                       # сценарії на реальних пристроях
-└── scripts/                       # генерація типів, перевірки, локальні помічники
+│   ├── migrations/                # 0001..0013 SQL-міграції (схема svitlosk2)
+│   └── functions/
+│       ├── _shared/               # auth, cors, schedule, secrets, webpush, webpush-crypto
+│       ├── ingest-schedule/
+│       ├── dispatch-due/
+│       ├── decline-consent/
+│       ├── delete-account/         # миттєве самовидалення користувачем (JWT, не blocked)
+│       ├── test-push/
+│       ├── account-cleanup/        # автовидалення 12 міс / порожні Auth-акаунти (секрет)
+│       ├── admin-block/
+│       ├── admin-unblock/
+│       ├── admin-delete/
+│       └── admin-set-paused/       # пауза відправки з причиною
+└── tests/
+    └── unit/                      # push, schedule, sdk, validation, webpush
 ```
+
+> Поки що в репозиторії реалізовано рівень T1 (unit + parity-тести) і базовий CI. Тести БД (pgTAP), контрактні/інтеграційні й E2E-набори (T2–T7), `supabase/rollbacks/` і автоматичний backup workflow — у плані до/після пілоту ([docs/09](docs/09-quality-and-release.md), [docs/10](docs/10-operations.md)).
 
 Принципи структурування:
 
@@ -173,16 +183,16 @@
 - [x] Запропоновано структуру репозиторію й первинний набір документів.
 - [x] Створено первинну редакцію документації в `docs/`.
 - [x] Оформлено публічний GitHub-репозиторій: опис, теми, шаблони співпраці, CODEOWNERS, ліцензія MIT.
-- [x] Погоджено ключові рішення власником (29.12.2026): ADR-0001…0008 прийнято, Q-01/Q-02/Q-03/Q-04/Q-10/Q-11/Q-14 вирішено, контакт `SvitloSk@proton.me` підтверджено.
-- [ ] Налаштовано новий проєкт Supabase (`svitlosk2`) і Google OAuth.
-- [ ] Створено кодовий каркас, міграції, CI.
-- [ ] Реалізовано й перевірено рішення за [планом поставки](docs/11-delivery-and-risks.md).
+- [x] Погоджено ключові рішення власником (29–30.12.2026): ADR-0001…0008 прийнято, Q-01/Q-02/Q-03/Q-04/Q-08/Q-10/Q-11/Q-14 вирішено, контакт `SvitloSk@proton.me` підтверджено, рішення `1A`/`2A`/`3A` зафіксовано.
+- [x] Створено кодовий каркас SDK (`@svitlosk/client` `v0.1.0`), SQL-міграції `0001`–`0013`, 10 Edge Functions, unit-тести, playground і базовий CI (`.github/workflows/ci.yml`).
+- [ ] Застосувати міграцію `0013_audit_fixes.sql`, перевірити Vault-секрети, Google OAuth і `pg_cron` у проєкті Supabase (`svitlosk2`).
+- [ ] Завершити пілотну перевірку та (за потреби) опублікувати npm-пакет.
 
 ## Ліцензія та назва пакета
 
 **Ліцензія — MIT** (рішення власника 28.12.2026; [LICENSE](LICENSE); [Q-14](docs/open-questions.md#q-14) закрито). Публічний GitHub-репозиторій: [ATomchuk/ClientModul-SvitloSk](https://github.com/ATomchuk/ClientModul-SvitloSk).
 
-**Назва схеми БД — `svitlosk2`**, робоча публічна назва npm-пакета — **`@svitlosk/client`** (рішення власника 29.12.2026; [Q-02](docs/open-questions.md#q-02) закрито). Публікація npm-пакета за потреби відбудеться після створення коду.
+**Назва схеми БД — `svitlosk2`**, робоча публічна назва npm-пакета — **`@svitlosk/client`** (рішення власника 29.12.2026; [Q-02](docs/open-questions.md#q-02) закрито). Публікація npm-пакета відбудеться окремо після перевірки на пілоті.
 
 ## Контакт
 

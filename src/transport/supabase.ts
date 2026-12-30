@@ -13,6 +13,7 @@ export interface Transport {
   signInWithOAuth(redirectTo?: string): Promise<Result<{ redirecting: true }>>;
   signOut(): Promise<Result<{ signedOut: true }>>;
   onAuthStateChange(cb: () => void): () => void;
+  dispose?(): void;
 }
 
 export function createSupabaseTransport(
@@ -48,16 +49,24 @@ export function createSupabaseTransport(
   }
 
   async function callRpc<T>(fn: string, params?: Record<string, unknown>): Promise<Result<T>> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
     try {
-      const response = await withTimeout(
-        Promise.resolve(supabase.rpc(fn, params ?? {})),
-      );
+      const builder = supabase.rpc(fn, params ?? {});
+      const abortable = builder as { abortSignal?: (signal: AbortSignal) => typeof builder };
+      const query =
+        typeof abortable.abortSignal === 'function'
+          ? abortable.abortSignal(controller.signal)
+          : builder;
+      const response = await withTimeout(Promise.resolve(query));
       if (response.error) {
         return err(normalizeRpcError(response.error));
       }
       return ok(response.data as T);
     } catch (e) {
       return err(normalizeRpcError(e));
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -92,9 +101,7 @@ export function createSupabaseTransport(
       });
 
       const json = (await res.json().catch(() => null)) as
-        | { ok: true; data: T }
-        | { ok: false; error: ApiError }
-        | null;
+        { ok: true; data: T } | { ok: false; error: ApiError } | null;
 
       if (json && json.ok === true) {
         return ok(json.data);
@@ -142,6 +149,19 @@ export function createSupabaseTransport(
     return () => data.subscription.unsubscribe();
   }
 
+  function dispose(): void {
+    try {
+      void supabase.auth.stopAutoRefresh();
+    } catch {
+      // Ignore cleanup errors.
+    }
+    try {
+      void supabase.removeAllChannels();
+    } catch {
+      // Ignore cleanup errors.
+    }
+  }
+
   return {
     supabase,
     callRpc,
@@ -150,5 +170,6 @@ export function createSupabaseTransport(
     signInWithOAuth,
     signOut,
     onAuthStateChange,
+    dispose,
   };
 }

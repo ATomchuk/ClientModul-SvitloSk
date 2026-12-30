@@ -35,11 +35,9 @@ describe('isAllowedPushEndpoint (SSRF allow-list)', () => {
 
 describe('encryptWebPushPayload / decryptWebPushPayload (RFC 8291 aes128gcm)', () => {
   it('round-trips a Ukrainian UTF-8 JSON payload identically', async () => {
-    const uaKeyPair = await crypto.subtle.generateKey(
-      { name: 'ECDH', namedCurve: 'P-256' },
-      true,
-      ['deriveBits'],
-    );
+    const uaKeyPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, [
+      'deriveBits',
+    ]);
     const uaPublicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', uaKeyPair.publicKey));
     const authSecret = crypto.getRandomValues(new Uint8Array(16));
 
@@ -64,7 +62,12 @@ describe('encryptWebPushPayload / decryptWebPushPayload (RFC 8291 aes128gcm)', (
     // Header: salt(16) + rs(4) + idlen(1=65) + as_pub(65) = 86 bytes
     expect(encrypted[20]).toBe(65);
     expect(encrypted[21]).toBe(0x04);
-    expect(new DataView(encrypted.buffer, encrypted.byteOffset, encrypted.byteLength).getUint32(16, false)).toBe(4096);
+    expect(
+      new DataView(encrypted.buffer, encrypted.byteOffset, encrypted.byteLength).getUint32(
+        16,
+        false,
+      ),
+    ).toBe(4096);
 
     const decrypted = await decryptWebPushPayload(
       encrypted,
@@ -77,11 +80,9 @@ describe('encryptWebPushPayload / decryptWebPushPayload (RFC 8291 aes128gcm)', (
   });
 
   it('produces different ciphertext for identical inputs (random salt and ephemeral key)', async () => {
-    const uaKeyPair = await crypto.subtle.generateKey(
-      { name: 'ECDH', namedCurve: 'P-256' },
-      true,
-      ['deriveBits'],
-    );
+    const uaKeyPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, [
+      'deriveBits',
+    ]);
     const uaPublicB64 = base64UrlEncode(
       new Uint8Array(await crypto.subtle.exportKey('raw', uaKeyPair.publicKey)),
     );
@@ -93,18 +94,29 @@ describe('encryptWebPushPayload / decryptWebPushPayload (RFC 8291 aes128gcm)', (
   });
 
   it('rejects invalid p256dh or auth lengths', async () => {
-    await expect(encryptWebPushPayload('hi', base64UrlEncode(new Uint8Array(10)), base64UrlEncode(new Uint8Array(16)))).rejects.toThrow('INVALID_P256DH_KEY');
-    await expect(encryptWebPushPayload('hi', base64UrlEncode(new Uint8Array(65).fill(4)), base64UrlEncode(new Uint8Array(8)))).rejects.toThrow('INVALID_AUTH_SECRET');
+    await expect(
+      encryptWebPushPayload(
+        'hi',
+        base64UrlEncode(new Uint8Array(10)),
+        base64UrlEncode(new Uint8Array(16)),
+      ),
+    ).rejects.toThrow('INVALID_P256DH_KEY');
+    await expect(
+      encryptWebPushPayload(
+        'hi',
+        base64UrlEncode(new Uint8Array(65).fill(4)),
+        base64UrlEncode(new Uint8Array(8)),
+      ),
+    ).rejects.toThrow('INVALID_AUTH_SECRET');
   });
 });
 
 describe('createVapidJwt / buildVapidHeaders (RFC 8292 ES256)', () => {
   it('signs a valid ES256 JWT verifiable with the corresponding P-256 public key', async () => {
-    const kp = await crypto.subtle.generateKey(
-      { name: 'ECDSA', namedCurve: 'P-256' },
-      true,
-      ['sign', 'verify'],
-    );
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+      'sign',
+      'verify',
+    ]);
     const pubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
     const privJwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
     const pubB64 = base64UrlEncode(pubRaw);

@@ -44,12 +44,9 @@ Deno.serve(async (req: Request) => {
     if (targetErr) return jsonError(req, 500, 'INTERNAL', undefined, requestId);
     if (!target) return jsonError(req, 404, 'NOT_FOUND', undefined, requestId);
 
-    // Idempotent if already blocked.
-    if (target.status === 'blocked') {
-      return jsonOk(req, { blocked: true, alreadyBlocked: true });
-    }
+    const alreadyBlocked = target.status === 'blocked';
 
-    if (target.role === 'admin' && target.status === 'active') {
+    if (!alreadyBlocked && target.role === 'admin' && target.status === 'active') {
       const { count, error: countErr } = await admin
         .from('profiles')
         .select('user_id', { count: 'exact', head: true })
@@ -62,19 +59,7 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    const { error: updErr } = await admin
-      .from('profiles')
-      .update({ status: 'blocked' })
-      .eq('user_id', targetUserId);
-
-    if (updErr) {
-      if (updErr.message?.includes('INVALID_STATE')) {
-        return jsonError(req, 409, 'INVALID_STATE', { reason: 'LAST_ADMIN_PROTECTED' }, requestId);
-      }
-      return jsonError(req, 500, 'INTERNAL', undefined, requestId);
-    }
-
-    // Ban in Supabase Auth (~100 years).
+    // Ban in Supabase Auth FIRST so a partial failure can be cleanly retried (CODE-09).
     const { error: banErr } = await admin.auth.admin.updateUserById(targetUserId, {
       ban_duration: '876000h',
     });
@@ -82,27 +67,55 @@ Deno.serve(async (req: Request) => {
       return jsonError(req, 500, 'INTERNAL', undefined, requestId);
     }
 
+    if (!alreadyBlocked) {
+      const { error: updErr } = await admin
+        .from('profiles')
+        .update({ status: 'blocked' })
+        .eq('user_id', targetUserId);
+
+      if (updErr) {
+        if (updErr.message?.includes('INVALID_STATE')) {
+          // Roll back Auth ban if DB last-admin trigger rejected the status change.
+          await admin.auth.admin.updateUserById(targetUserId, { ban_duration: 'none' });
+          return jsonError(req, 409, 'INVALID_STATE', { reason: 'LAST_ADMIN_PROTECTED' }, requestId);
+        }
+        return jsonError(req, 500, 'INTERNAL', undefined, requestId);
+      }
+    }
+
     const nowIso = new Date().toISOString();
-    await admin
+    const { error: detachErr } = await admin
       .from('push_subscriptions')
       .update({ user_id: null, detached_at: nowIso, revoked_at: nowIso, revoked_reason: 'blocked' })
       .eq('user_id', targetUserId);
+    if (detachErr) {
+      return jsonError(req, 500, 'INTERNAL', undefined, requestId);
+    }
 
-    await admin
+    const { error: cancelErr } = await admin
       .from('notification_queue')
       .update({ status: 'skipped', skip_reason: 'ineligible', claimed_at: null, claim_token: null })
       .eq('user_id', targetUserId)
       .in('status', ['pending', 'claimed']);
+    if (cancelErr) {
+      return jsonError(req, 500, 'INTERNAL', undefined, requestId);
+    }
 
-    await admin.from('audit_log').insert({
-      actor_id: actor.id,
-      actor_role: 'admin',
-      action: 'admin.block',
-      target_user_id: targetUserId,
-      meta: reason ? { reason } : {},
-    });
+    if (!alreadyBlocked) {
+      const { error: auditErr } = await admin.from('audit_log').insert({
+        actor_id: actor.id,
+        actor_role: 'admin',
+        action: 'admin.block',
+        target_user_id: targetUserId,
+        meta: reason ? { reason } : {},
+      });
+      if (auditErr) {
+        console.warn('admin_block_audit_failed', { requestId, code: auditErr.code ?? 'db_error' });
+      }
+      return jsonOk(req, { blocked: true });
+    }
 
-    return jsonOk(req, { blocked: true });
+    return jsonOk(req, { blocked: true, alreadyBlocked: true });
   } catch {
     return jsonError(req, 500, 'INTERNAL', undefined, requestId);
   }

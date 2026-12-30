@@ -73,6 +73,9 @@ export function validateLocationInput(
   input: LocationInput,
   options: { maxNameLength?: number; allowedLeads?: number[] } = {},
 ): Result<LocationInput> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return err({ code: 'VALIDATION_ERROR', details: { field: 'input', reason: 'invalid' } });
+  }
   const nameRes = validateLocationName(input.name, options.maxNameLength ?? 30);
   if (!nameRes.ok) return nameRes;
 
@@ -87,6 +90,13 @@ export function validateLocationInput(
 
   const quietRes = validateQuietHours(input.quietHours);
   if (!quietRes.ok) return quietRes;
+
+  if (input.isActive !== undefined && typeof input.isActive !== 'boolean') {
+    return err({
+      code: 'VALIDATION_ERROR',
+      details: { field: 'isActive', reason: 'must_be_boolean' },
+    });
+  }
 
   if (input.clientRequestId !== undefined && !UUID_RE.test(input.clientRequestId)) {
     return err({
@@ -109,6 +119,9 @@ export function validateFeedbackInput(
   input: FeedbackInput,
   maxLength = 2000,
 ): Result<FeedbackInput> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return err({ code: 'VALIDATION_ERROR', details: { field: 'input', reason: 'invalid' } });
+  }
   if (!['bug', 'idea', 'other'].includes(input.category)) {
     return err({ code: 'VALIDATION_ERROR', details: { field: 'category', reason: 'invalid' } });
   }

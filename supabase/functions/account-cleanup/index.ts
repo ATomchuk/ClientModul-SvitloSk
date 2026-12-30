@@ -37,6 +37,7 @@ Deno.serve(async (req: Request) => {
     const admin = getAdminClient();
     const { data, error } = await admin.rpc('service_due_account_deletions', {
       p_include_empty_auth: true,
+      p_limit: 50,
     });
     if (error) {
       return jsonError(req, 500, 'INTERNAL', undefined, requestId);
@@ -44,20 +45,17 @@ Deno.serve(async (req: Request) => {
 
     const due = (Array.isArray(data) ? data : []) as DueDeletion[];
     let deletedCount = 0;
+    let skippedCount = 0;
     let failedCount = 0;
 
     for (const item of due) {
-      // Double-check the user is not an active admin before calling deleteUser.
-      const { data: profile } = await admin
-        .from('profiles')
-        .select('role')
-        .eq('user_id', item.userId)
-        .maybeSingle();
-
-      if (profile?.role === 'admin') {
-        continue;
-      }
-      if (item.reason === 'empty_auth_24h' && profile) {
+      // Fresh atomic DB recheck immediately before irreversible Auth deletion (CODE-02).
+      const { data: canDelete, error: recheckErr } = await admin.rpc('service_can_delete_account', {
+        p_user_id: item.userId,
+        p_reason: item.reason,
+      });
+      if (recheckErr || canDelete !== true) {
+        skippedCount++;
         continue;
       }
 
@@ -68,13 +66,16 @@ Deno.serve(async (req: Request) => {
       }
 
       deletedCount++;
-      await admin.from('audit_log').insert({
+      const { error: auditErr } = await admin.from('audit_log').insert({
         actor_id: null,
         actor_role: 'system',
         action: item.reason === 'inactivity_12m' ? 'account.auto_delete' : 'account.empty_auth_cleanup',
         target_user_id: item.userId,
         meta: { reason: item.reason },
       });
+      if (auditErr) {
+        console.warn('account_cleanup_audit_failed', { requestId, code: auditErr.code ?? 'db_error' });
+      }
     }
 
     return new Response(
@@ -83,6 +84,7 @@ Deno.serve(async (req: Request) => {
         requestId,
         candidates: due.length,
         deleted: deletedCount,
+        skipped: skippedCount,
         failed: failedCount,
       }),
       { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } },

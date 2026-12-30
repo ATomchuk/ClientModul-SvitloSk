@@ -129,7 +129,7 @@ export interface AccessSnapshot {
   state: AccessState;
   currentConsentVersion: string;
   acceptedConsentVersion: string | null; // null для guest/першого входу
-  isConsentUpdate: boolean;              // true: профіль є, версія згоди відрізняється
+  isConsentUpdate: boolean;              // у v1 завжди false (рішення 2A: одноразова згода)
   /** true, коли до автовидалення за неактивністю лишилося ≤ 14 днів. */
   inactivityWarningActive: boolean;
   /** Планова дата автовидалення (ISO 8601), якщо попередження активне. */
@@ -168,7 +168,7 @@ export interface LocationInput {
   clientRequestId?: string;
 }
 
-export type LocationPatch = Partial<LocationInput>;
+export type LocationPatch = Partial<Omit<LocationInput, 'clientRequestId'>>;
 
 export interface Subqueue { code: string; queueNo: number; sortOrder: number; }
 
@@ -203,7 +203,7 @@ export type FeedbackCategory = 'bug' | 'idea' | 'other';
 | `signOut()` | — | `{ signedOut: true }` | відв’язує push поточного пристрою (best-effort) і сесію |
 | `acceptConsent(version)` | `string` | `AccessSnapshot` | лише поточна версія |
 | `declineConsent()` | — | `{ accountDeleted: boolean }` | перший вхід: акаунт видалено; оновлення: лише вихід |
-| `getProfile()` | — | `Profile` | `NOT_FOUND`, якщо профілю немає |
+| `getProfile()` | — | `Profile` | `CONSENT_REQUIRED`, якщо профілю немає |
 | `updateProfile(patch)` | `ProfilePatch` | `Profile` | `defaultSubqueue` перевіряється на чинність |
 | `listSubqueues()` | — | `Subqueue[]` | публічний довідник |
 | `getLeadOptions()` | — | `number[]` | enabled-набір |
@@ -363,7 +363,7 @@ Push-payload — компактний JSON (UTF-8), цільовий розмі�
 | `on_warning` | `{name}: світло з’явиться через {N} хв` | `Підчерга {subqueue} · очікуємо о {time}` |
 | `tomorrow_ready` | `Графік на {DD.MM} з’явився` | `Відкрийте застосунок, щоб переглянути` |
 | `tomorrow_changed` | `Графік на {DD.MM} змінився` | `Відкрийте застосунок, щоб переглянути` |
-| `inactivity_warning` | `Збережіть акаунт SvitloSk` | `За 14 днів без входу акаунт буде видалено. Відкрийте застосунок, щоб залишити його` |
+| `inactivity_warning` | `Збережіть акаунт SvitloSk` | `Скоро акаунт буде видалено через тривалу неактивність. Відкрийте застосунок, щоб залишити його` |
 | `test` | `Тестове сповіщення` | `Сповіщення на цьому пристрої працюють` |
 
 Примітки:
@@ -388,11 +388,9 @@ Push-payload — компактний JSON (UTF-8), цільовий розмі�
 | `createLocation`/`updateLocation`/`deleteLocation` (разом) | 30 / годину | користувач | `RATE_LIMITED` |
 | `submitFeedback` | 5 / 24 год | користувач | `FEEDBACK_LIMIT_REACHED` |
 | `sendTestPush` | 1 / 5 хв; додатково 10 / год | користувач + endpoint | `TEST_PUSH_COOLDOWN` / `RATE_LIMITED` |
-| `delete-account` (self) | 3 / 24 год | користувач | `RATE_LIMITED` |
 | `register_subscription` | 60 / годину | користувач | `RATE_LIMITED` |
 | `acceptConsent` | 10 / годину | користувач | `RATE_LIMITED` |
 | `confirmStay` | 30 / годину | користувач | `RATE_LIMITED` |
-| `ingest-schedule` | 120 / хвилину | секрет/джерело | `429` |
 | `dispatch-due` | не більше одного активного пакета на запис | система | `409`/порожній пакет |
 
 - Ліміти зберігаються в `app_settings` і можуть змінюватися без релізу SDK; значення в таблиці — початкові.
@@ -512,34 +510,35 @@ Push-payload — компактний JSON (UTF-8), цільовий розмі�
 | `admin_get_system_status()` | метрики «Стану системи» (розділ 10 [04](04-notification-engine.md#10-метрики-стану-системи)) | об’єкт метрик; без персональних даних, крім агрегатів |
 | `admin_list_users(p_search, p_filter, p_sort, p_cursor, p_limit)` | список користувачів | сторінки ≤ 50; фільтр `blocked`; сортування за реєстрацією/останнім входом; email повністю |
 | `admin_get_user(p_user_id)` | картка користувача | email, дати, статус, локації, підписки (без ключів!), згода |
-| `admin_list_feedback(p_status, p_cursor, p_limit)` | звернення | ≤ 50; перші 100 символів у списку; картка — повний текст |
+| `admin_list_feedback(p_status, p_cursor, p_limit)` | звернення (без повного тексту) | ≤ 50; `preview` = перші 100 символів у списку; `nextCursor` |
+| `admin_get_feedback(p_id)` | картка звернення | повний текст звернення або `NOT_FOUND` |
 | `admin_update_feedback_status(p_id, p_status)` | `new → read → closed` | запис в `audit_log` |
 | `admin_list_recent_events(p_limit)` | 50 останніх подій `audit_log` + `ingest_log` | без секретів; тип, час, короткий опис |
 
-- Списки курсорні (`p_cursor` — непрозорий рядок), `p_limit` ≤ 50; у відповіді `nextCursor`.
+- Списки курсорні (`p_cursor` — `timestamptz`), `p_limit` ≤ 50; у відповіді `{ items, nextCursor }` (міграція `0013` додає tie-breaker за UUID і напрямок для `created_asc` / `last_login_desc`).
 - `admin_get_user` повертає `platform`, `user_agent`, дати підписок, але **не** `endpoint`/`p256dh`/`auth` (ключі шифрування не показуються навіть адміну).
 
 ### 8.2. Edge Functions (небезпечні дії)
 
 | Функція | Дія | Правила |
 |---|---|---|
-| `admin-block` | `p_user_id`, `p_reason?` | `status = blocked`, бан у Auth, відв’язка всіх підписок, скасування `pending`; не можна заблокувати останнього `admin`; аудит |
-| `admin-unblock` | `p_user_id` | зняття бану, `status = active`; push треба ввімкнути знову; аудит |
-| `admin-delete` | `p_user_id`, `p_reason?` | видалення Auth-користувача через Admin API, каскад даних; не можна видалити останнього `admin`; аудит із знеособленим UUID |
-| `admin-set-paused` | `p_paused: boolean`, `p_reason: string` (до 200 симв.) | зміна `sending_paused`; причина обов’язкова і при паузі, і при відновленні; аудит; банер у «Стані системи» |
+| `admin-block` | `{ userId, reason? }` | бан у Auth (спочатку), `status = blocked`, відв’язка всіх підписок, скасування `pending`/`claimed`; не можна заблокувати останнього `admin`; аудит |
+| `admin-unblock` | `{ userId }` | зняття бану, `status = active`; push треба ввімкнути знову; аудит |
+| `admin-delete` | `{ userId, reason? }` | видалення Auth-користувача через Admin API, каскад даних; не можна видалити останнього `admin`; аудит із знеособленим UUID; для відсутнього повертає `200 { deleted: true, alreadyDeleted: true }` |
+| `admin-set-paused` | `{ paused: boolean, reason: string }` (1–200 симв.) | зміна `sending_paused`; причина обов’язкова і при паузі, і при відновленні; аудит; банер у «Стані системи» |
 | `account-cleanup` (службова, **не** адмінська) | без користувацьких параметрів; автентифікація `x-cleanup-secret` | автовидалення Auth-акаунтів після 12 міс неактивності (крім `admin`) і, за [Q-08](open-questions.md#q-08), порожніх Auth-акаунтів без профілю старших за 24 год; виклик із `pg_cron`/`pg_net`; не приймає JWT користувача |
 
 - Кожна **адмінська** Edge Function перевіряє: наявність і валідність JWT, `is_admin()`, `status = active`; для `admin-delete` — повторна перевірка «не останній адмін» у транзакції. Службові Edge (`ingest-schedule`, `dispatch-due`, `account-cleanup`) автентифікуються власними секретами, а не JWT адміна.
 - Помилки — у форматі `ApiError` (`FORBIDDEN`, `NOT_FOUND`, `INVALID_STATE`, `INTERNAL`); сирі відповіді Admin API не повертаються.
 - Ідемпотентність: повторний `admin-block` для вже заблокованого — успіх без повторного бана; повторний `admin-delete` для відсутнього — `200` з `alreadyDeleted: true` (або `NOT_FOUND` — обрати одне й зафіксувати в тесті; рекомендація — успіх, щоб повтор не був помилкою).
 - `account-cleanup` не належить до адмінського UI і не викликається з JWT; він працює лише із секретом із Vault, повторно перевіряє умови видалення (не видаляє адмінів, не видаляє профіль, якщо він з’явився) і фіксує результат у `audit_log`/лічильниках. Автовидалення не вимагає попереднього push (він — нагадування, не умова).
-- Деталі UI й сценаріїв — [08](08-pwa-integration.md#9-адмін-панель-межі-й-вимоги-до-ui) і [09](09-quality-and-release.md).
+- Деталі UI й сценаріїв — [08](08-pwa-integration.md#9-адміністрування-межі-й-вимоги-до-ui) і [09](09-quality-and-release.md).
 
 ## 9. Відповідність RPC ↔ SDK
 
 | Метод SDK | Серверний виклик | Тип |
 |---|---|---|
-| `init` | `get_public_config()`, `get_access_snapshot()` | RPC |
+| `init` | `get_public_config()` | RPC |
 | `getAccessState` | `get_access_snapshot()` (+ Auth-сесія) | RPC |
 | `signInWithGoogle` | Supabase Auth OAuth | Auth |
 | `signOut` | `detach_subscription(p_endpoint)` + Auth signOut | RPC + Auth |

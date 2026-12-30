@@ -372,9 +372,9 @@ subqueues 1 ── 0..N locations ; lead_options 1 ── 0..N locations
 
 | Клас | Приклади | Права виконання |
 |---|---|---|
-| Публічні RPC | `get_public_config`, `get_access_snapshot`, `accept_consent`, `list_locations`, `create_location`, … | `EXECUTE` для `authenticated`; для `anon` лише `get_public_config` |
-| Адмінські RPC | `admin_*` | `authenticated` (перевірка `is_admin()` всередині) |
-| Внутрішні функції | `reconcile_notifications`, `claim_due`, `dispatch_tick`, `ingest_schedule`, `sweep_inactive`, `purge_old`, `rollup_stats`, `health_check`, `service_due_account_deletions`, `is_admin`, `last_activity` | `EXECUTE` лише для власника/`service_role`; `REVOKE` від `public`, `anon`, `authenticated` |
+| Публічні RPC | `get_public_config`, `list_subqueues`, `get_lead_options`, `get_access_snapshot` (для `anon` та `authenticated`); `accept_consent`, `get_profile`, `update_profile`, `list_locations`, `create_location`, `update_location`, `delete_location`, `get_push_state`, `register_subscription`, `detach_subscription`, `confirm_stay`, `submit_feedback` | `EXECUTE` для `authenticated` (та 4 читання для `anon`) |
+| Адмінські RPC | `admin_get_system_status`, `admin_list_users`, `admin_get_user`, `admin_list_feedback`, `admin_get_feedback`, `admin_update_feedback_status`, `admin_list_recent_events` | `authenticated` (перевірка `is_admin()` всередині) |
+| Внутрішні функції | `reconcile_notifications`, `claim_due`, `record_dispatch_result`, `service_recheck_dispatch_item`, `dispatch_tick`, `ingest_schedule`, `replace_outage_blocks`, `sweep_inactive`, `purge_old`, `rollup_stats`, `service_due_account_deletions`, `service_can_delete_account`, `invoke_account_cleanup` | `EXECUTE` лише для власника/`service_role`; `REVOKE` від `public`, `anon`, `authenticated` |
 | Тригери | `set_updated_at`, захист `sent`, захист останнього адміна | не викликаються напряму |
 
 - Усі `SECURITY DEFINER`-функції мають `SET search_path = ''` (або фіксований перелік схем) і повністю кваліфіковані імена об’єктів. Власник — роль-мігратор, не `authenticated`.
@@ -395,9 +395,8 @@ subqueues 1 ── 0..N locations ; lead_options 1 ── 0..N locations
 | Функція | Призначення |
 |---|---|
 | `get_public_config()` | `schema_version`, `consent_version`, публічні ліміти, набори `leadOptions` |
-| `get_access_snapshot()` | `AccessSnapshot` для `auth.uid()` (стан, версії згоди, запит на видалення) |
-| `accept_consent(p_version)` | створення/оновлення профілю, запис `consent_log`; атомарно |
-| `decline_consent_cleanup(p_user_id?)` | внутрішня частина Edge `decline-consent` (видалення профілю, якщо немає; видалення Auth — у Edge) |
+| `get_access_snapshot()` | `AccessSnapshot` для `auth.uid()` (стан, версії згоди, попередження про неактивність) |
+| `accept_consent(p_version)` | створення/оновлення профілю, запис `consent_log`; серіалізовано advisory lock |
 | `get_profile()`, `update_profile(p_patch)` | профіль; валідація `defaultSubqueue`, `tomorrowNotify`; при зміні `tomorrowNotify` — оновлення `tomorrow_follow_state` |
 | `list_subqueues()`, `get_lead_options()` | довідники |
 | `list_locations()`, `create_location(p_input)`, `update_location(p_id, p_patch)`, `delete_location(p_id)` | CRUD із перевірками ліміту, унікальності, частоти; повертають `Location` |
@@ -415,7 +414,7 @@ subqueues 1 ── 0..N locations ; lead_options 1 ── 0..N locations
 | `is_admin()`, `last_activity(p_user_id)` | допоміжні |
 | `admin_get_system_status()`, `admin_list_users(...)`, `admin_get_user(p_user_id)`, `admin_list_feedback(...)`, `admin_update_feedback_status(...)`, `admin_list_recent_events(...)` | адмінські RPC |
 
-> Точні сигнатури фіксуються в SQL-міграціях і синхронізуються з [05](05-api-contract.md#9-відповідність-rpc-sdk). Перелік вище — контракт первинної редакції, не остаточний перелік усіх допоміжних функцій.
+> Точні сигнатури фіксуються в SQL-міграціях і синхронізуються з [05](05-api-contract.md#9-відповідність-rpc--sdk).
 
 ## 5. Подієві тригери й цілісність
 
@@ -435,50 +434,49 @@ subqueues 1 ── 0..N locations ; lead_options 1 ── 0..N locations
 
 ## 6. Міграції
 
-- Каталог `supabase/migrations/`; імена `NNNN_назва.sql`, застосовуються по порядку Supabase CLI. Початковий план:
+- Каталог `supabase/migrations/`; імена `NNNN_назва.sql`, фактичний перелік станом на 30.12.2026:
 
 | № | Зміст |
 |---|---|
 | `0001_extensions_schema.sql` | схема `svitlosk2`, розширення, enum-типи |
 | `0002_config_dictionaries.sql` | `app_settings`, `subqueues`, `lead_options` |
-| `0003_profiles_consent.sql` | `profiles`, `consent_log`, тригери |
-| `0004_locations.sql` | `locations`, обмеження, індекси |
-| `0005_push_subscriptions.sql` | `push_subscriptions` |
-| `0006_schedule.sql` | `schedule_datasets`, `outage_blocks`, `ingest_log` |
-| `0007_notification_engine.sql` | `notification_queue`, `delivery_log`, `tomorrow_follow_state` |
-| `0008_feedback_audit_stats.sql` | `feedback`, `rate_limit_events`, `audit_log`, `daily_stats`, `page_hits_daily` |
-| `0009_public_functions.sql` | публічні RPC |
-| `0010_admin_functions.sql` | адмінські RPC та допоміжні |
-| `0011_planner_dispatch.sql` | ingest, reconcile, claim, tick, службові функції |
-| `0012_rls_grants.sql` | rights/RLS/політики |
-| `0013_cron_jobs.sql` | завдання `pg_cron` (залежать від URL/секрету — параметризовані) |
-| `0014_seed.sql` | початкові `app_settings`, `subqueues`, `lead_options` |
+| `0003_profiles_consent.sql` | `profiles`, `consent_log`, `is_admin`, `last_activity`, `guard_last_admin` |
+| `0004_locations_push.sql` | `locations`, `push_subscriptions`, обмеження, індекси |
+| `0005_schedule_notifications_feedback.sql` | `schedule_datasets`, `outage_blocks`, `ingest_log`, `notification_queue`, `delivery_log`, `tomorrow_follow_state`, `feedback`, `rate_limit_events`, `audit_log`, `daily_stats`, `page_hits_daily` |
+| `0006_public_rpc.sql` | публічні й користувацькі RPC |
+| `0007_admin_rpc_and_rls.sql` | адмінські RPC, `REVOKE`/`GRANT`, RLS та owner-SELECT політики |
+| `0008_seed.sql` | початкові `app_settings`, `subqueues`, `lead_options` |
+| `0009_notification_engine.sql` | `ingest_schedule`, `replace_outage_blocks`, `reconcile_notifications`, `claim_due`, `record_dispatch_result`, `dispatch_tick`, `sweep_inactive`, `service_due_account_deletions`, `purge_old`, `rollup_stats`, `invoke_account_cleanup` |
+| `0010_cron_jobs.sql` | 6 завдань `pg_cron` (параметри через Vault `svitlosk2_*`) |
+| `0011_grant_guest_access_snapshot.sql` | live-fix: `GRANT EXECUTE` на `get_access_snapshot()` для `anon` |
+| `0012_fix_accept_consent_order.sql` | live-fix: порядок вставки `profiles` перед `_check_rate_limit` |
+| `0013_audit_fixes.sql` | рішення `1A`, advisory lock, валідація підписок, перетин вікна `replace_outage_blocks`, `service_recheck_dispatch_item`, `service_can_delete_account`, пагінація адмінки + `admin_get_feedback`, `reconcile` 60 с |
 
-- **Зворотні скрипти:** Supabase CLI не має автоматичного down-механізму; для кожної міграції, що змінює схему, у `supabase/rollbacks/` лежить парний `NNNN_назва.down.sql` (не застосовується автоматично). Дані, які неможливо відновити (DROP TABLE/COLUMN), мають попередження в заголовку; відкат на prod — лише після резервної копії ([10](10-operations.md#7-резервне-копіювання-й-відновлення)).
+- **Зворотні скрипти:** каталог `supabase/rollbacks/` ще не створено (за потреби додається перед prod-релізом). Відкат на prod — лише після резервної копії ([10](10-operations.md#7-резервне-копіювання-й-відновлення)).
 - Міграції не містять секретів і реальних URL; параметри середовища задаються окремо ([10](10-operations.md#4-секрети-й-конфігурація)).
 - Кожна міграція, що змінює публічний контракт, збільшує `app_settings.schema_version` у тій самій міграції.
 - Зміна схеми перевіряється на локальному Supabase (`supabase db reset`) і SQL-тестами (pgTAP) до застосування на prod.
 
-## 7. Строки зберігання й очищення
+## 7. Строки зберігання й очищення (рішення власника 1A)
 
 | Дані | Строк | Як очищується |
 |---|---|---|
-| `notification_queue` у статусах `sent`, `skipped`, `failed` (і `claimed` застряглі) | 3 доби після завершення/оновлення | `purge_old` |
-| `delivery_log` | 3 доби | `purge_old` |
-| `cron.job_run_details` | 3 доби | `purge_old` (SQL) |
-| `schedule_datasets` (superseded і старі) | 35 діб від `date` | `purge_old` |
-| `outage_blocks` | 35 діб від `start_date` | `purge_old` |
-| `ingest_log` | 35 діб | `purge_old` |
-| `feedback` | 12 місяців | `purge_old` |
-| `audit_log` | 12 місяців | `purge_old` |
+| `notification_queue` у статусах, відмінних від `pending` | 14 діб від `updated_at` | `purge_old` |
+| `delivery_log` | 14 діб | `purge_old` |
+| `cron.job_run_details` | 7 діб | `purge_old` (SQL) |
+| `schedule_datasets` (superseded, `is_current = false`) | 14 діб від `received_at` | `purge_old` |
+| `outage_blocks` | 7 діб від `ends_at` | `purge_old` |
+| `ingest_log` | 14 діб | `purge_old` |
+| `feedback` (`status = 'closed'`) | 180 діб (6 місяців) | `purge_old` |
+| `audit_log` | 365 діб (12 місяців) | `purge_old` |
 | `rate_limit_events` | 25 годин | `purge_old` |
 | `tomorrow_follow_state` | `target_date + 3 доби` | `purge_old` |
-| `push_subscriptions` з `user_id IS NULL` (відв’язані/відкликані) | 3 доби після `detached_at`/`revoked_at` | `purge_old` |
+| `push_subscriptions` (відв’язані `user_id IS NULL` або відкликані `revoked_at IS NOT NULL`) | 3 доби | `purge_old` |
 | `page_hits_daily`, `daily_stats` | без обмеження | не видаляються |
 | Резервні копії | 8 щотижневих + 1 місячна | зовнішній процес ([10](10-operations.md#7-резервне-копіювання-й-відновлення)) |
-| Порожні Auth-акаунти (без профілю) | 24 години | `account-cleanup` (пропозиція [Q-08](open-questions.md#q-08)) |
+| Порожні Auth-акаунти (без профілю) | 24 години | `account-cleanup` ([Q-08](open-questions.md#q-08)) |
 
-Порядок очищення враховує FK: спочатку залежні (`delivery_log`), потім `notification_queue`; каскади роблять решту. `purge_old` виконується частинами (`LIMIT` у циклі), щоб не тримати довгі транзакції й не блокувати тик; помилка очищення не валить інші завдання.
+Порядок очищення враховує FK: спочатку залежні (`delivery_log`), потім `notification_queue`; каскади роблять решту. Для цільового масштабу (≤ 1000 користувачів) `purge_old` виконує прямі індексовані `DELETE` раз на добу.
 
 ## 8. Продуктивність і місткість
 

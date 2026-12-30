@@ -1,6 +1,37 @@
 # Журнал змін (Changelog)
 
-Формат — за принципами [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/). Проєкт поки що в стадії погодженої документації; версії SDK і схеми БД з’являться разом із кодом. Дати — за київським часом.
+Формат — за принципами [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/). Дати — за київським часом. Поточна версія пакета в `package.json`: **`0.1.0`**; нумерація нижче відображає етапи репозиторію (документація + реалізація + аудит).
+
+## 0.3.0 — 2026-12-30 (реалізація + виправлення за ревізією)
+
+### Додано
+
+- Клієнтський SDK `@svitlosk/client` `v0.1.0` (`src/`): `init`, `AccessSnapshot`, згода, профіль, локації, push, `sendTestPush`, `deleteAccount`, `confirmStay`, `submitFeedback`.
+- SQL-міграції `supabase/migrations/0001`–`0013` (схема `svitlosk2`), включно з `0011_grant_guest_access_snapshot.sql`, `0012_fix_accept_consent_order.sql` і `0013_audit_fixes.sql`.
+- 10 Supabase Edge Functions (`ingest-schedule`, `dispatch-due`, `test-push`, `decline-consent`, `delete-account`, `account-cleanup`, `admin-block`, `admin-unblock`, `admin-delete`, `admin-set-paused`) та спільні модулі `_shared/` (включно з власною RFC 8291/8292 Web Push криптографією).
+- Локальний `playground/` для ручного тестування SDK та unit/parity-тести (`tests/unit/`).
+- Базовий GitHub Actions CI (`.github/workflows/ci.yml`): `typecheck`, `lint`, `format:check`, `test`, `build`, `npm audit --omit=dev`.
+
+### Рішення власника (30.12.2026)
+
+- **1A (строки зберігання):** `delivery_log` / не-`pending` черга / `ingest_log` / superseded-знімки — 14 діб; `outage_blocks` і `cron.job_run_details` — 7 діб; `tomorrow_follow_state` і відв’язані/відкликані push-підписки — 3 доби; `rate_limit_events` — 25 год; закриті `feedback` — 180 діб; `audit_log` — 365 діб.
+- **2A (згода):** у v1 діє просте одноразове підтвердження при першому вході; наявні профілі лишаються `active` при зміні тексту (`isConsentUpdate = false`). `T-AUTH-06` переведено у deferred.
+- **3A (самовидалення заблокованих):** `delete-account` забороняє самовидалення користувачам зі `status = 'blocked'` (`403 ACCOUNT_BLOCKED`).
+
+### Виправлено (за ревізією коду й документації)
+
+- Монотонна обробка весняного DST-переходу (`kyivWallClockToUtc`), заборона невалідних меж інтервалів у `replace_outage_blocks`.
+- 3-добове зшивання `yesterday + today + tomorrow` і видалення `outage_blocks` за перетином вікна (виправлено «привидів» через північ).
+- Перевірка помилок `replace_outage_blocks` і `reconcile_notifications` в `ingest-schedule`, `content-length` до читання тіла.
+- `dispatch-due`: `deadlineMs` (90 с) і `batchSize` (50) до 2-хв lease, свіжа перевірка `service_recheck_dispatch_item()`, `TTL`/`Urgency`/`Topic` і `Retry-After` за контрактом, перевірка кожної відповіді `record_dispatch_result()`.
+- `account-cleanup`: батчі по 50 і повторна перевірка `service_can_delete_account()` безпосередньо перед `deleteUser()`.
+- `guard_last_admin()`, `_check_rate_limit()` і `accept_consent()`: транзакційні advisory lock.
+- `test-push`: контракт `{ accepted: true }`, SHA-256 хешування `endpoint` у `rate_limit_events`, запис ліміту після успішної відправки.
+- `admin-block`: Auth ban виконується до оновлення `profiles` (ідемпотентний повтор після часткового збою), перевірка помилок detach/cancel.
+- `admin_list_users` / `admin_list_feedback` / `admin_get_feedback`: виправлена курсорна пагінація з `nextCursor` і tie-breaker, повний текст `feedback` винесено в картку.
+- `register_subscription`: валідація довжини `p256dh`/`auth`, `origin` і allow-list хостів push-сервісів (upsert збережено).
+- SDK: захист `navigator.serviceWorker.ready` від зависання, дедуплікація паралельного `init()`, ізоляція падіння слухачів, повний `configKey`, валідація URL/`isActive`/`null`, `AbortSignal` у `callRpc`, `transport.dispose()`.
+- Єдина копія `schedule.ts` (parity-тест) і синхронізована документація v0.3 (`README`, `CHANGELOG`, `SECURITY`, `CONTRIBUTING`, `SUPPORT`, `docs/01`–`11`, `glossary`, `open-questions`).
 
 ## 0.2.0 — 2026-12-29 (документація, погоджена база)
 

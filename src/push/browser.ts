@@ -65,6 +65,31 @@ export function extractSubscriptionData(
   };
 }
 
+async function getReadyRegistration(timeoutMs = 5000): Promise<ServiceWorkerRegistration | null> {
+  const existing = await navigator.serviceWorker.getRegistration();
+  if (!existing) {
+    return null;
+  }
+  if (existing.active) {
+    return existing;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const timeoutErr = new Error('TIMEOUT');
+          timeoutErr.name = 'AbortError';
+          reject(timeoutErr);
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export function createBrowserPushEnvironment(): PushEnvironment {
   const hasWindow = typeof window !== 'undefined' && typeof navigator !== 'undefined';
   const ua = hasWindow ? navigator.userAgent : '';
@@ -89,14 +114,19 @@ export function createBrowserPushEnvironment(): PushEnvironment {
     isIos,
     isStandalone,
     hasSupport,
-    getPermission: () => (hasWindow && 'Notification' in window ? Notification.permission : 'denied'),
+    getPermission: () =>
+      hasWindow && 'Notification' in window ? Notification.permission : 'denied',
     requestPermission: async () => Notification.requestPermission(),
     getSubscription: async () => {
-      const reg = await navigator.serviceWorker.ready;
+      const reg = await getReadyRegistration();
+      if (!reg) return null;
       return reg.pushManager.getSubscription();
     },
     subscribe: async (vapidPublicKey: string) => {
-      const reg = await navigator.serviceWorker.ready;
+      const reg = await getReadyRegistration();
+      if (!reg) {
+        throw new Error('SW_NOT_REGISTERED');
+      }
       const key = base64urlToUint8Array(vapidPublicKey);
       return reg.pushManager.subscribe({
         userVisibleOnly: true,
@@ -144,7 +174,13 @@ export async function resolvePushStatus(
   if (permission !== 'granted') {
     return ok('default');
   }
-  const sub = await env.getSubscription();
+  let sub: BrowserPushSubscription | null;
+  try {
+    sub = await env.getSubscription();
+  } catch (e) {
+    const isTimeout = e instanceof Error && e.name === 'AbortError';
+    return err({ code: isTimeout ? 'TIMEOUT' : 'INTERNAL', retryable: isTimeout });
+  }
   if (!sub) {
     return ok('lost');
   }
@@ -172,7 +208,12 @@ export async function enableBrowserPush(
   if (env.getPermission() === 'denied') {
     return err({ code: 'PUSH_PERMISSION_DENIED', details: { reason: 'denied' } });
   }
-  const permission = await env.requestPermission();
+  let permission: NotificationPermission;
+  try {
+    permission = await env.requestPermission();
+  } catch {
+    return err({ code: 'PUSH_PERMISSION_DENIED', details: { reason: 'dismissed' } });
+  }
   if (permission !== 'granted') {
     return err({
       code: 'PUSH_PERMISSION_DENIED',
@@ -180,9 +221,20 @@ export async function enableBrowserPush(
     });
   }
 
-  let sub = await env.getSubscription();
-  if (!sub) {
-    sub = await env.subscribe(vapidPublicKey);
+  let sub: BrowserPushSubscription | null;
+  try {
+    sub = await env.getSubscription();
+    if (!sub) {
+      sub = await env.subscribe(vapidPublicKey);
+    }
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') {
+      return err({ code: 'TIMEOUT', retryable: true });
+    }
+    if (e instanceof Error && e.message === 'SW_NOT_REGISTERED') {
+      return err({ code: 'PUSH_UNSUPPORTED', details: { reason: 'sw_not_registered' } });
+    }
+    return err({ code: 'INTERNAL' });
   }
   const regRes = await register(extractSubscriptionData(sub, env), detectPlatform(env.userAgent));
   if (!regRes.ok) {

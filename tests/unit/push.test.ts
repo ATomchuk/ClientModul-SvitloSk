@@ -8,7 +8,9 @@ import {
 } from '../../src/push/browser.js';
 import { err, ok } from '../../src/public/errors.js';
 
-function createFakeSub(endpoint = 'https://fcm.googleapis.com/fcm/send/abc'): BrowserPushSubscription {
+function createFakeSub(
+  endpoint = 'https://fcm.googleapis.com/fcm/send/abc',
+): BrowserPushSubscription {
   return {
     endpoint,
     toJSON: () => ({ endpoint, keys: { p256dh: 'p256dh-key-value-123456', auth: 'auth-key-123' } }),
@@ -56,9 +58,9 @@ describe('resolvePushStatus', () => {
         check,
       ),
     ).toEqual(ok('disabled'));
-    expect(await resolvePushStatus(createFakeEnv({ getPermission: () => 'default' }), check)).toEqual(
-      ok('default'),
-    );
+    expect(
+      await resolvePushStatus(createFakeEnv({ getPermission: () => 'default' }), check),
+    ).toEqual(ok('default'));
     expect(
       await resolvePushStatus(
         createFakeEnv({ getPermission: () => 'granted', getSubscription: async () => null }),

@@ -82,7 +82,8 @@ export function normalizeRpcError(raw: RawPostgrestError | unknown): ApiError {
         code: message,
         ...(details ? { details } : {}),
         ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
-        retryable: message === 'RATE_LIMITED' || message === 'NETWORK_ERROR' || message === 'TIMEOUT',
+        retryable:
+          message === 'RATE_LIMITED' || message === 'NETWORK_ERROR' || message === 'TIMEOUT',
       };
     }
 
@@ -92,6 +93,18 @@ export function normalizeRpcError(raw: RawPostgrestError | unknown): ApiError {
 
     if (e.status === 401) {
       return { code: 'NOT_AUTHENTICATED' };
+    }
+
+    if (e.status === 403) {
+      return { code: 'FORBIDDEN' };
+    }
+
+    if (e.status === 404) {
+      return { code: 'NOT_FOUND' };
+    }
+
+    if (e.status === 409) {
+      return { code: 'INVALID_STATE' };
     }
 
     if (e.status === 429) {

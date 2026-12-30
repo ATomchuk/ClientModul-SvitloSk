@@ -5,6 +5,14 @@ import { getAdminClient, verifyUserFromRequest } from '../_shared/auth.ts';
 import { getCorsHeaders, jsonError, jsonOk } from '../_shared/cors.ts';
 import { sendWebPush } from '../_shared/webpush.ts';
 
+async function hashEndpoint(endpoint: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint));
+  const hex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `sha256:${hex}`;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: getCorsHeaders(req) });
@@ -14,9 +22,9 @@ Deno.serve(async (req: Request) => {
   }
 
   const requestId = crypto.randomUUID();
-  const { user, errorCode } = await verifyUserFromRequest(req);
+  const { user, status: authStatus, errorCode } = await verifyUserFromRequest(req);
   if (!user || errorCode) {
-    return jsonError(req, 401, errorCode ?? 'NOT_AUTHENTICATED', undefined, requestId);
+    return jsonError(req, authStatus, errorCode ?? 'NOT_AUTHENTICATED', undefined, requestId);
   }
 
   let endpoint = '';
@@ -75,13 +83,15 @@ Deno.serve(async (req: Request) => {
     const hourlySec = rl.test_push_hourly?.windowSeconds ?? 3600;
     const nowMs = Date.now();
 
-    // Check 5-min cooldown per user + endpoint.
+    const endpointHash = await hashEndpoint(endpoint);
+
+    // Check 5-min cooldown per user + hashed endpoint.
     const { data: recentEndpoint } = await admin
       .from('rate_limit_events')
       .select('occurred_at')
       .eq('user_id', user.id)
       .eq('scope', 'test_push')
-      .eq('endpoint', endpoint)
+      .eq('endpoint', endpointHash)
       .gt('occurred_at', new Date(nowMs - cooldownSec * 1000).toISOString())
       .order('occurred_at', { ascending: true })
       .limit(1);
@@ -119,13 +129,6 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // Record rate-limit event before sending to prevent concurrent bursts.
-    await admin.from('rate_limit_events').insert({
-      user_id: user.id,
-      scope: 'test_push',
-      endpoint,
-    });
-
     const result = await sendWebPush(
       { id: sub.id, endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth },
       {
@@ -159,12 +162,23 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    // Record hashed endpoint rate-limit event after accepted delivery so transient push errors
+    // do not lock the user into a 5-minute cooldown.
+    const { error: rlErr } = await admin.from('rate_limit_events').insert({
+      user_id: user.id,
+      scope: 'test_push',
+      endpoint: endpointHash,
+    });
+    if (rlErr) {
+      console.warn('test_push_rl_insert_failed', { requestId, code: rlErr.code ?? 'db_error' });
+    }
+
     await admin
       .from('push_subscriptions')
       .update({ failed_count: 0, last_success_at: new Date().toISOString() })
       .eq('id', sub.id);
 
-    return jsonOk(req, { sent: true, cooldownSeconds: cooldownSec });
+    return jsonOk(req, { accepted: true, cooldownSeconds: cooldownSec });
   } catch {
     return jsonError(req, 500, 'INTERNAL', undefined, requestId);
   }

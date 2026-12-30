@@ -127,15 +127,11 @@ export async function encryptWebPushPayload(
     [],
   );
 
-  const asKeyPair = await crypto.subtle.generateKey(
-    { name: 'ECDH', namedCurve: 'P-256' },
-    true,
-    ['deriveBits'],
-  );
+  const asKeyPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, [
+    'deriveBits',
+  ]);
 
-  const asPublicRaw = new Uint8Array(
-    await crypto.subtle.exportKey('raw', asKeyPair.publicKey),
-  );
+  const asPublicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', asKeyPair.publicKey));
   const sharedSecret = new Uint8Array(
     await crypto.subtle.deriveBits(
       { name: 'ECDH', public: uaPublicKey },
@@ -145,27 +141,13 @@ export async function encryptWebPushPayload(
   );
 
   // RFC 8291 §3.3: IKM derivation
-  const keyInfo = concatBytes(
-    textEncoder.encode('WebPush: info\0'),
-    uaPublicBytes,
-    asPublicRaw,
-  );
+  const keyInfo = concatBytes(textEncoder.encode('WebPush: info\0'), uaPublicBytes, asPublicRaw);
   const ikm = await hkdfDerive(sharedSecret, authSecret, keyInfo, 32);
 
   // RFC 8291 §3.4 / RFC 8188 §2.2: CEK and nonce derivation
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const cek = await hkdfDerive(
-    ikm,
-    salt,
-    textEncoder.encode('Content-Encoding: aes128gcm\0'),
-    16,
-  );
-  const nonce = await hkdfDerive(
-    ikm,
-    salt,
-    textEncoder.encode('Content-Encoding: nonce\0'),
-    12,
-  );
+  const cek = await hkdfDerive(ikm, salt, textEncoder.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdfDerive(ikm, salt, textEncoder.encode('Content-Encoding: nonce\0'), 12);
 
   // Single final record delimiter (0x02) with no trailing zero padding.
   const plaintextBytes = textEncoder.encode(payload);
@@ -221,31 +203,13 @@ export async function decryptWebPushPayload(
   );
 
   const sharedSecret = new Uint8Array(
-    await crypto.subtle.deriveBits(
-      { name: 'ECDH', public: asPublicKey },
-      uaPrivateKey,
-      256,
-    ),
+    await crypto.subtle.deriveBits({ name: 'ECDH', public: asPublicKey }, uaPrivateKey, 256),
   );
 
-  const keyInfo = concatBytes(
-    textEncoder.encode('WebPush: info\0'),
-    uaPublicBytes,
-    asPublicRaw,
-  );
+  const keyInfo = concatBytes(textEncoder.encode('WebPush: info\0'), uaPublicBytes, asPublicRaw);
   const ikm = await hkdfDerive(sharedSecret, authSecret, keyInfo, 32);
-  const cek = await hkdfDerive(
-    ikm,
-    salt,
-    textEncoder.encode('Content-Encoding: aes128gcm\0'),
-    16,
-  );
-  const nonce = await hkdfDerive(
-    ikm,
-    salt,
-    textEncoder.encode('Content-Encoding: nonce\0'),
-    12,
-  );
+  const cek = await hkdfDerive(ikm, salt, textEncoder.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdfDerive(ikm, salt, textEncoder.encode('Content-Encoding: nonce\0'), 12);
 
   const aesKey = await crypto.subtle.importKey(
     'raw',
@@ -309,7 +273,9 @@ export async function createVapidJwt(
     ['sign'],
   );
 
-  const headerB64 = base64UrlEncode(textEncoder.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const headerB64 = base64UrlEncode(
+    textEncoder.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })),
+  );
   const claimsB64 = base64UrlEncode(
     textEncoder.encode(
       JSON.stringify({

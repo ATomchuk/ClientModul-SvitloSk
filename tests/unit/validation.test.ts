@@ -98,13 +98,34 @@ describe('validateLocationInput', () => {
       }),
     ).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
   });
+
+  it('rejects null input and non-boolean isActive safely', () => {
+    expect(
+      validateLocationInput(null as unknown as Parameters<typeof validateLocationInput>[0]),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'VALIDATION_ERROR' },
+    });
+    expect(
+      validateLocationInput({
+        name: 'Дім',
+        subqueue: '1.1',
+        leadMinutes: 10,
+        quietHours: null,
+        isActive: 'yes' as unknown as boolean,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+  });
 });
 
 describe('validateFeedbackInput', () => {
-  it('accepts 2000 chars and rejects 0 or 2001 chars', () => {
+  it('accepts 2000 chars and rejects 0, 2001 chars, or null input', () => {
     expect(validateFeedbackInput({ category: 'bug', text: 'a'.repeat(2000) }).ok).toBe(true);
     expect(validateFeedbackInput({ category: 'idea', text: '   ' }).ok).toBe(false);
     expect(validateFeedbackInput({ category: 'other', text: 'a'.repeat(2001) }).ok).toBe(false);
+    expect(
+      validateFeedbackInput(null as unknown as Parameters<typeof validateFeedbackInput>[0]),
+    ).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
   });
 });
 
