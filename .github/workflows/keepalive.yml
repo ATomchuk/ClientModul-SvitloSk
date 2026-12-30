@@ -20,13 +20,20 @@ jobs:
           fi
 
           URL="${SUPABASE_URL%/}/rest/v1/rpc/get_public_config"
-          RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST "$URL" \
-            -H "apikey: $SUPABASE_ANON_KEY" \
-            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
-            -H "Content-Profile: svitlosk2" \
-            -H "Accept-Profile: svitlosk2" \
-            -H "Content-Type: application/json" \
-            -d '{}')
+          CURL_ARGS=(
+            -sS -w "\n%{http_code}" -X POST "$URL"
+            -H "apikey: $SUPABASE_ANON_KEY"
+            -H "Content-Profile: svitlosk2"
+            -H "Accept-Profile: svitlosk2"
+            -H "Content-Type: application/json"
+            -d '{}'
+          )
+          # Legacy anon JWT keys (eyJ...) also accept Authorization: Bearer;
+          # modern sb_publishable_* keys must be passed via apikey only.
+          if [[ "$SUPABASE_ANON_KEY" == eyJ* ]]; then
+            CURL_ARGS+=(-H "Authorization: Bearer $SUPABASE_ANON_KEY")
+          fi
+          RESPONSE=$(curl "${CURL_ARGS[@]}")
 
           HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
           BODY=$(echo "$RESPONSE" | sed '$d')
